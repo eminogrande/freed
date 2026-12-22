@@ -25,22 +25,25 @@ Cut FreeHand down to its core loop, then make it fleet-ready:
 
 The harness has no wallet, no vault, no calendar, no server, no git logic.
 
-## 2. Tools (added only after the cut; each optional, each with a skill)
+## 2. Tools (issues #12-#15 and #18; added only after the cut)
+
+All issues are filed in this repo. A worker does the harness issues
+(#1-#11 and #17) first; tool issues say so in their bodies.
 
 A tool is switched on by the soul file for roles that need it. Tools are
 paid per call by the agent and authenticate with the agent's wallet. Never
 preload: a role gets only what its soul names.
 
-- **Wallet** - the agent's identity, payment and authentication for every
+- **Wallet (#12)** - the agent's identity, payment and authentication for every
   tool and for model calls. Off unless the soul enables it.
-- **Messaging (A2A)** - agent-to-agent communication over the open
+- **Messaging, A2A (#13, merged with #16)** - agent-to-agent communication over the open
   Agent2Agent protocol (v1.0, Linux Foundation), the same approach Hermes
   Agent uses as an optional A2A plugin: agents publish an Agent Card, discover
   peers, and send tasks over HTTP. One tool also lets outside apps send tasks
   in. Replaces the earlier separate "inbox files" and "chat server" ideas.
-- **Git** - commit the home each turn.
-- **Calendar** - a plain file of entries checked against the system clock.
-- **Vault** - per-agent vaults with their own credentials via our
+- **Git (#14)** - commit the home each turn.
+- **Calendar (#15)** - a plain file of entries checked against the system clock.
+- **Vault (#18)** - per-agent vaults with their own credentials via our
   vault.paymentrequired.com MCP service.
 - **Memory upgrade** - OptMem-style memory later, as a paid tool; the base
   keeps the plain file.
