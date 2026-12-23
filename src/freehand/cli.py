@@ -954,7 +954,7 @@ def cmd_gc(args: argparse.Namespace) -> int:
 def cmd_stats(args: argparse.Namespace) -> int:
     from freehand import stats
     by = stats.collect(args.days)
-    print(f"Token use in the last {args.days:g} days (Freehand sessions; Codex and Claude Code from their local logs)")
+    print(f"Token use in the last {args.days:g} days (Freehand sessions)")
     for line in stats.report(by, args.by_model):
         print(line)
     if not by:
@@ -1079,9 +1079,9 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("arguments", nargs="?", default="{}")
     for x in (t, c):
         x.add_argument("--timeout", type=float, default=120.0, help="seconds to wait for the server (default 120)")
-    p = sub.add_parser("stats", help="token use: Freehand, and Codex and Claude Code from their local logs")
+    p = sub.add_parser("stats", help="token use over a period in Freehand sessions")
     p.add_argument("--days", type=float, default=7, help="period in days (default 7)")
-    p.add_argument("--by-model", action="store_true", help="one row per tool and model")
+    p.add_argument("--by-model", action="store_true", help="one row per model")
     p.set_defaults(func=cmd_stats)
     sub.add_parser("doctor", help="offline environment and security self-check (no API calls)").set_defaults(
         func=cmd_doctor)
