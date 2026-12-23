@@ -61,7 +61,7 @@ class CDPPage:
         # Ubuntu 24.04 AppArmor blocks unprivileged user namespaces on CI runners unless sandbox is disabled.
         if sys.platform.startswith("linux") and (os.environ.get("CI") or os.environ.get("FREEHAND_CHROME_NO_SANDBOX")):
             args.extend(["--no-sandbox", "--disable-dev-shm-usage"])
-        # A command-line page can still be navigating when DevTools becomes available on Windows.
+        # A command-line page can still be navigating when DevTools becomes available.
         # Start without a window: the test creates the only tab, and its first real navigation is the app.
         args.append("--no-startup-window")
         self.proc = subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)

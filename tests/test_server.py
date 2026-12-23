@@ -20,7 +20,7 @@ from freehand import control, server, session
 
 
 def node(script):
-    """Run a script in node. On its input, not with -e: a Windows command line holds 32767 characters."""
+    """Run a script in node. On its input, not with -e: a command line has a length limit."""
     import subprocess
     return subprocess.run(["node", "-"], input=script, capture_output=True, text=True, encoding="utf-8", check=True)
 
@@ -382,9 +382,8 @@ def test_the_web_command_prints_its_address_as_json_and_stops_on_an_interrupt(tm
                                          headers={"Authorization": f"Bearer {token}"})
         with urllib.request.urlopen(request, timeout=20) as resp:
             assert json.loads(resp.read())["cwd"] == str(tmp_path.resolve())
-        if os.name != "nt":                 # Windows has no Ctrl-C for one process; the finally below ends it
-            proc.send_signal(signal.SIGINT)
-            assert proc.wait(20) == 0
+        proc.send_signal(signal.SIGINT)
+        assert proc.wait(20) == 0
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -1207,52 +1206,6 @@ def test_a_refused_post_closes_its_connection_so_the_next_request_is_not_read_fr
     conn.request("GET", "/api/ping", headers={"Authorization": f"Bearer {client.hub.token}"})   # a new connection
     resp = conn.getresponse()
     assert resp.status == 200 and json.loads(resp.read())["pid"]
-
-
-def test_refused_post_sends_403_before_draining_the_in_flight_body(client, monkeypatch):
-    import http.client
-    import socket
-
-    # urllib can send the headers and the body in different packets. Hold back the body until the 403.
-    finished = threading.Event()
-    received = []
-    original = server.Handler.do_POST
-
-    def observe(handler):
-        read = handler.rfile.read1
-
-        def record(size):
-            chunk = read(size)
-            received.append(chunk)
-            return chunk
-
-        handler.rfile.read1 = record
-        original(handler)
-        finished.set()
-
-    monkeypatch.setattr(client.httpd.RequestHandlerClass, "do_POST", observe)
-    with socket.create_connection(client.httpd.server_address, timeout=3) as sock:
-        host = f"127.0.0.1:{client.httpd.server_port}"
-        sock.sendall(f"POST /api/sessions HTTP/1.1\r\nHost: {host}\r\nContent-Type: application/json\r\n"
-                     "Content-Length: 4\r\n\r\n".encode())
-        with http.client.HTTPResponse(sock) as response:
-            response.begin()
-            assert response.status == 403 and response.getheader("Connection") == "close"
-            sock.sendall(b"null")
-            assert json.loads(response.read())["code"] == "forbidden"
-        assert finished.wait(2) and b"".join(received) == b"null"
-
-
-def test_refused_body_cleanup_is_bounded_even_if_input_keeps_arriving(monkeypatch):
-    from unittest.mock import Mock
-
-    handler = Mock(headers={"Content-Length": str(server.BODY_MAX)})
-    handler.rfile.read1.return_value = b"part"
-    clock = iter([0.0, 0.01, 0.26])
-    monkeypatch.setattr(server, "time", Mock(monotonic=lambda: next(clock)))
-    server.Handler._discard_refused_body(handler)
-    handler.rfile.read1.assert_called_once_with(64 * 1024)
-    handler.connection.settimeout.assert_called_once_with(pytest.approx(0.24))
 
 
 def test_the_persons_own_command_is_stopped_by_an_interrupt(tmp_path):

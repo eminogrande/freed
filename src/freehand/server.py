@@ -113,10 +113,7 @@ def linked_file(c: Controller, raw: str) -> Path:
         if url.netloc not in ("", "localhost") or not url.path.startswith("/"):
             raise ApiError(400, "That is not a local file path.")
         raw = url.path
-        if os.name == "nt" and re.match(r"^/[a-zA-Z]:/", raw):
-            raw = raw[1:]
-    elif (re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", raw)
-          and not (os.name == "nt" and re.match(r"^[a-zA-Z]:[/\\]", raw))):
+    elif re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", raw):
         raise ApiError(400, "That is not a local file path.")
     raw = urllib.parse.unquote(raw)
     if raw.startswith(("//", "\\")) or any(ord(ch) < 32 for ch in raw):
@@ -138,8 +135,7 @@ def linked_file(c: Controller, raw: str) -> Path:
 
 
 def linked_file_info(path: Path) -> dict[str, Any]:
-    # The executable bit is not meaningful on Windows; the extension allowlist still applies there.
-    can_open = path.suffix.lower() in OPEN_FILES and (os.name == "nt" or not os.access(path, os.X_OK))
+    can_open = path.suffix.lower() in OPEN_FILES and not os.access(path, os.X_OK)
     return {"path": str(path), "name": path.name, "can_open": can_open,
             "can_browse": path.suffix.lower() in HTML_FILES,
             "can_edit": path.suffix.lower() in EDITOR_FILES or path.name in ("Makefile", "Dockerfile"),
@@ -212,27 +208,15 @@ def linked_file_action(path: Path, action: str, *, browser_url: str = "", editor
         apps = {"code": "Visual Studio Code", "cursor": "Cursor", "windsurf": "Windsurf", "zed": "Zed"}
         # GUI installations on macOS need not install the optional shell command.
         args = ["/usr/bin/open", "-a", apps[editor], str(path)] if sys.platform == "darwin" else [editor, str(path)]
-        if sys.platform == "win32":
-            try:
-                args = workbench.windows_editor_command(editor, path)
-            except workbench.WorkbenchError as exc:
-                raise ApiError(exc.status, str(exc)) from None
     elif sys.platform == "darwin":
         args = ["/usr/bin/open", *({"reveal": ["-R"], "preview": ["-a", "Preview"]}.get(action, [])), target]
-    elif sys.platform == "win32":
-        # One argument, as Explorer reads it: after "/select, " with a space it opens the Documents folder instead.
-        args = f'explorer.exe /select,"{path}"'
     else:
         args = ["xdg-open", str(path.parent) if action == "reveal" else target]
     try:
-        if sys.platform == "win32" and action in ("open", "browser"):
-            os.startfile(target)
-            return
         # Paths are absolute, separate argv entries: spaces, quotes and shell syntax are just filename characters.
         result = subprocess.run(args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                 stderr=subprocess.DEVNULL, timeout=10)
-        # Explorer hands the request to the running shell and exits with 1 whether or not the window opened.
-        if result.returncode and not (sys.platform == "win32" and action == "reveal"):
+        if result.returncode:
             raise ApiError(409, "The system could not open this file. Check that a suitable application is installed.")
     except (OSError, subprocess.TimeoutExpired):
         raise ApiError(409, "The system could not open this file. Use Download or Copy path instead.") from None
@@ -1144,30 +1128,12 @@ class Handler(BaseHTTPRequestHandler):
                 if inbox.put in c.listeners:
                     c.listeners.remove(inbox.put)
 
-    def _discard_refused_body(self) -> None:
-        # Closing with pending input can reset the socket on Windows before the client receives the 403.
-        # Reply first, then discard a bounded amount without parsing it or waiting for a slow sender.
-        try:
-            left = min(int(self.headers.get("Content-Length", "0")), 64 * 1024)
-            deadline = time.monotonic() + 0.25
-            while left > 0:
-                remaining = deadline - time.monotonic()
-                if remaining <= 0:
-                    break
-                self.connection.settimeout(remaining)
-                chunk = self.rfile.read1(left)
-                if not chunk:
-                    break
-                left -= len(chunk)
-        except (OSError, ValueError):
-            pass  # Invalid length, timeout or peer already gone. This connection will not be reused.
-
     def do_POST(self) -> None:
         self.hub.active = time.time()
         if not self.allowed(changing=True):
+            # the body is not read: the connection cannot carry another request, which would start inside it
             self.close_connection = True
             self.json({"error": "This request did not come from Freehand's own page.", "code": "forbidden"}, 403)
-            self._discard_refused_body()
             return
         try:
             self.json(self.post([p for p in urllib.parse.urlsplit(self.path).path.split("/") if p], self.body()))

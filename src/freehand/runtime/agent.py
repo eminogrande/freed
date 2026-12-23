@@ -1606,16 +1606,11 @@ class Agent:
             if blocked:
                 return f"bash: blocked by hook: {blocked}"
         t1 = now()
-        shell = _osutil.find_bash()
-        if shell is None:
-            if _osutil.WINDOWS:
-                return f"bash: {_osutil.NO_BASH}; the command was not run"
-            shell = "bash"
+        shell = _osutil.find_bash() or "bash"
         with open(outfile, "wb") as f:
             f.write(f"$ {cmd}\n".encode())
             f.flush()
-            env = _osutil.bash_env(env)
-            argv = _osutil.bash_argv(shell, cmd, env)
+            argv = _osutil.bash_argv(shell, cmd)
             p = _osutil.popen(argv, cwd=cwd, stdout=f, stderr=subprocess.STDOUT,
                               stdin=subprocess.DEVNULL, env=env)
             with self._cancel_lock:
@@ -1734,11 +1729,8 @@ class Agent:
     @contextlib.contextmanager
     def _session_lock(self) -> Iterator[None]:
         """Advisory lock per session directory so two processes (e.g. CLI and Web) cannot corrupt one session."""
-        if not _osutil.can_lock():
-            yield
-            return
         self.state_dir.mkdir(parents=True, exist_ok=True)
-        path = _osutil.session_lock_path(self.h, _auth.home())
+        path = _osutil.session_lock_path(self.h)
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, "a+") as f:
             try:

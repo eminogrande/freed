@@ -102,11 +102,6 @@ def test_native_browser_and_editor_actions_are_explicit_and_type_checked(client,
     monkeypatch.setattr(server, 'sys', SimpleNamespace(platform='linux'))
     assert client.request(at, body)[0] == 200
     assert launches[-1][0] == ['xdg-open', data['preview_url']]
-    monkeypatch.setattr(server, 'sys', SimpleNamespace(platform='win32'))
-    opened = []
-    monkeypatch.setattr(server.os, 'startfile', opened.append, raising=False)
-    assert client.request(at, body)[0] == 200
-    assert opened == [data['preview_url']]
     monkeypatch.setattr(server, 'sys', SimpleNamespace(platform='darwin'))
     seen = []
     real_run = subprocess.run

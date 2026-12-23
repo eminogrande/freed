@@ -353,7 +353,7 @@ def test_closing_a_stopped_adapter_with_an_unsent_request_does_not_raise(monkeyp
     proc = bridge.process
     proc.wait(30)
     proc.stdin.write("unsent\n")           # what the writing thread leaves when the adapter went away before it
-    bridge.close()                          # the flush fails: EPIPE, on Windows EINVAL; a stop must not become that
+    bridge.close()                          # the flush fails with EPIPE; a stop must not become that error
     assert bridge.process is None and proc.stdin.closed and proc.stdout.closed
 
 

@@ -1,7 +1,6 @@
 """A gitlink is not a backup of an embedded repository or its uncommitted work."""
 from __future__ import annotations
 
-import os
 import subprocess
 from pathlib import Path
 
@@ -165,7 +164,6 @@ def test_restoring_old_child_paths_does_not_write_into_a_new_repository(workspac
     assert contents(work) == before
 
 
-@pytest.mark.skipif(os.name == "nt", reason="symlinks require privileges on Windows")
 def test_removing_a_symlink_to_a_repository_leaves_the_repository_alone(workspace, tmp_path):
     snaps, work = workspace, workspace.workdir
     outside = tmp_path / "outside"

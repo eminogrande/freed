@@ -29,10 +29,7 @@ These actions use the shared local server API, so they also work in `freehand we
 
 Desktop release builds target **macOS (Apple Silicon and Intel)** and **Linux x64** (AppImage, deb and rpm).
 RPM packages are intended for Fedora users; the build matrix does not test every Linux distribution.
-**Windows x64 Preview** is available from source. The desktop release matrix does not build it yet. From a local
-checkout on Windows run `npm ci` and `npm run dist` in `desktop/` to build an unsigned installer for local use.
-Sessions on Windows need [Git for Windows](https://git-scm.com/download/win); see [docs/windows.md](../docs/windows.md).
-The CLI and web interface support macOS, Linux (including under WSL2) and Windows; WSL2 desktop GUI builds are not a
+The CLI and web interface support macOS and Linux, including Linux under WSL2; WSL2 desktop GUI builds are not a
 release target. The published 0.1.1 macOS previews are ad-hoc signed, not Developer ID signed/notarized;
 install them manually. See the update and release requirements below.
 
@@ -91,10 +88,10 @@ install `rpm xz-utils` with apt on Ubuntu, or `rpm-build xz` with dnf on Fedora.
 build tools on its Ubuntu x64 runner.
 
 ```bash
-npm run dist       # macOS dmg/zip, Linux AppImage/deb/rpm or Windows x64 NSIS, in desktop/dist/
+npm run dist       # macOS dmg/zip, Linux AppImage/deb/rpm, in desktop/dist/
 ```
 
-`build/icon.png` is the logo's square icon, edge to edge, for Linux and Windows. `build/icon-mac.png` is the same
+`build/icon.png` is the logo's square icon, edge to edge, for Linux. `build/icon-mac.png` is the same
 icon at 824 of 1024 pixels with a soft shadow, the margin every macOS icon has: without it the Dock's icon looks
 larger than its neighbours. Both are generated from `src/freehand/web/favicon.svg`;
 regenerate them from the repository root with `uv run --no-project desktop/scripts/render-icons.py`.
@@ -113,7 +110,7 @@ merely building an installer does not establish a working public update feed.
 - `onCommand(listener)`: the application menu. File has New Session (`⌘N`), Open Folder… (`⌘O`) and Go Anywhere
   (`⌘K`, the same switcher as the page); Settings… (`⌘,`) is in the app menu on macOS and in File elsewhere.
 - `attention()`: called when a turn ends while the window is not in front; the Dock icon gets a dot (the taskbar
-  entry flashes on Windows and Linux) until the window is looked at again.
+  entry flashes on Linux) until the window is looked at again.
 
 On macOS the window has no title bar: its buttons sit over the sidebar and the top edge of the page drags the
 window. The window's size and place are remembered. Links open in the default browser; the window never navigates
@@ -132,7 +129,7 @@ npm run app                 # bundle CLI, then unpacked Electron app
 npm run dist                # bundle CLI, then installers
 ```
 
-`bundle:cli` (`scripts/bundle-cli.js`, the same on every platform) uses PyInstaller and collects only package
+`bundle:cli` (`scripts/bundle-cli.js`) uses PyInstaller and collects only package
 code/resources, never a user's home or credentials.
 `npm run app` supplies development-only signing flags via `scripts/dev-app.js`. `npm run dist` does not use them:
 release installers keep hardened runtime and notarization enabled. Do not distribute a development build as a release.

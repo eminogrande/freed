@@ -127,27 +127,11 @@ def ensure(cwd: Path) -> dict[str, Any]:
     raise RuntimeError(f"the background server did not start; see {log_path}{detail}")
 
 
-def _remove_own_state(path: Path, tmp: Path) -> None:
-    for attempt in range(40):
-        current = read_state()
-        if not current or current.get("pid") != os.getpid():
-            return
-        if not osutil.WINDOWS:
-            path.unlink(missing_ok=True)
-            return
-        # An open handle can leave a deleted name inaccessible on Windows. Retire the published name
-        # before unlinking. If a reader blocked the rename, recheck ownership before trying again.
-        try:
-            path.replace(tmp)
-        except FileNotFoundError:
-            return
-        except PermissionError:
-            if attempt == 39:
-                raise
-            time.sleep(0.025)
-        else:
-            tmp.unlink(missing_ok=True)
-            return
+def _remove_own_state(path: Path) -> None:
+    current = read_state()
+    if not current or current.get("pid") != os.getpid():
+        return
+    path.unlink(missing_ok=True)
 
 
 def serve(cwd: Path) -> int:
@@ -188,5 +172,5 @@ def serve(cwd: Path) -> int:
             if c.worker:
                 c.worker.join(15)
         httpd.server_close()
-        _remove_own_state(path, tmp)
+        _remove_own_state(path)
     return 0

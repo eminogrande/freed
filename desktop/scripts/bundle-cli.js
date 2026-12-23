@@ -1,5 +1,4 @@
 // Build on each target OS/architecture. Never copy a developer's home, settings or credentials into the bundle.
-// A Node script rather than a shell one: Windows has no sh outside Git Bash.
 const { execFileSync } = require("node:child_process");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -18,8 +17,7 @@ run("uv", ["run", "--with", "pyinstaller", "pyinstaller", "--noconfirm", "--clea
 // The bundle must start on its own, and with a home of its own: never the builder's settings.
 const home = fs.mkdtempSync(path.join(os.tmpdir(), "freehand-bundle-"));
 try {
-  const name = process.platform === "win32" ? "freehand.exe" : "freehand";
-  run(path.join(root, "desktop", "runtime", "freehand", name), ["--version"], { FREEHAND_HOME: home });
+  run(path.join(root, "desktop", "runtime", "freehand", "freehand"), ["--version"], { FREEHAND_HOME: home });
 } finally {
   fs.rmSync(home, { recursive: true, force: true });
 }

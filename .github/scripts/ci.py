@@ -63,14 +63,6 @@ def changed_files(base):
 
 
 def prepare_chrome(binary, platform, temporary):
-    if platform == 'Windows':
-        # Chrome for Testing intermittently cancels the first loopback navigation on Windows runners.
-        for root in ('ProgramFiles', 'ProgramFiles(x86)'):
-            if directory := os.environ.get(root):
-                chrome = Path(directory) / 'Google/Chrome/Application/chrome.exe'
-                if chrome.is_file():
-                    return chrome.resolve(strict=True)
-        raise FileNotFoundError('System Google Chrome not found in Windows Program Files')
     binary = Path(binary).resolve(strict=True)
     if platform != 'macOS':
         return binary
@@ -127,7 +119,7 @@ def main():
         shards, command = parse_parallel_args(sys.argv[2:])
         return run_parallel(shards, command)
     if sys.argv[1:] == ['chrome']:
-        binary = prepare_chrome(os.environ.get('CHROME_BINARY'), os.environ['RUNNER_OS'], os.environ['RUNNER_TEMP'])
+        binary = prepare_chrome(os.environ['CHROME_BINARY'], os.environ['RUNNER_OS'], os.environ['RUNNER_TEMP'])
         with open(os.environ['GITHUB_ENV'], 'a') as output:
             output.write(f'FREEHAND_CHROME={binary}\n')
         print(f'Test browser: {binary}')

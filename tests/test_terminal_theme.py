@@ -4,6 +4,7 @@ from __future__ import annotations
 import io
 import os
 import re
+import termios
 import threading
 from types import SimpleNamespace
 
@@ -306,7 +307,6 @@ def test_fullscreen_cli_follows_or_rechecks_background_and_restores_terminal(tmp
         assert term.wait_exit() == 0
         assert term.mode(2031) is (False if notifications else None)
         assert term.mode(1049) is False
-        import termios
         assert termios.tcgetattr(term.master)[3] & (termios.ICANON | termios.ECHO) == termios.ICANON | termios.ECHO
         assert "Traceback" not in term.text
         assert all(fragment not in term.text for fragment in ("997;", "2031;", "11;rgb:"))

@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from freehand import __version__, attachments, gitpaths, limits, safepath, session, workbench_state
+from freehand import __version__, attachments, limits, safepath, session, workbench_state
 from freehand.runtime import auth, osutil
 from freehand.terminals import Terminal
 
@@ -73,24 +73,7 @@ def all_records(trash: bool = False) -> list[dict]:
             if p.is_dir() and not p.is_symlink() and (p / "session.json").is_file()]
 
 
-def windows_editor_command(editor: str, path: Path, line: int | None = None) -> list[str] | str:
-    """How to start an editor's command on Windows, where it is a .cmd file (code.cmd) that cmd.exe runs. cmd.exe reads
-    & | < > ^ in an unquoted argument as its own syntax, so the path is always quoted; a quote cannot occur in a
-    Windows file name, and % (which is expanded even inside quotes) is refused."""
-    program = shutil.which(editor)
-    if not program:
-        raise WorkbenchError(f"The {editor} command was not found. Add it to PATH and restart Freehand.", 409)
-    goto = line is not None and editor != "zed"
-    target = f"{path}:{max(1, line)}" if goto else str(path)
-    if not program.lower().endswith((".cmd", ".bat")):
-        return [program, "--goto", target] if goto else [program, target]
-    if "%" in str(path) or '"' in str(path):
-        raise WorkbenchError("This name cannot be passed to the editor on Windows. Use Copy path instead.", 415)
-    flag = " --goto" if goto else ""
-    return f'"{program}"{flag} "{target}"'
-
-
-def run(cwd: Path, args: list[str] | str, timeout: int = 20) -> str:
+def run(cwd: Path, args: list[str], timeout: int = 20) -> str:
     try:
         result = subprocess.run(args, cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True,
                                 encoding="utf-8", errors="replace", timeout=timeout,
@@ -99,8 +82,7 @@ def run(cwd: Path, args: list[str] | str, timeout: int = 20) -> str:
     except subprocess.TimeoutExpired:
         raise WorkbenchError("The operation timed out. Check the terminal before trying it again.", 409) from None
     except OSError:
-        name = args[0] if isinstance(args, list) else "the editor"
-        raise WorkbenchError(f"Could not start {name}. Is it installed?", 409) from None
+        raise WorkbenchError(f"Could not start {args[0]}. Is it installed?", 409) from None
     require(result.returncode == 0, (result.stderr or result.stdout or "The operation failed.")[-4000:], 409)
     return result.stdout[:1_000_000]
 
@@ -207,13 +189,8 @@ def status_rows(root: Path, names: list[str]) -> list[dict]:
     if names and rows:
         wanted, filtered = set(names), set()
         paths = [r["path"] for r in rows]
-        command = ["check-attr", "-z", "filter", "--"]
-        try:
-            groups = gitpaths.batches([*GIT, *READ_ONLY, *no_filters(names), *command], paths)
-        except gitpaths.TooLong as exc:
-            raise WorkbenchError(str(exc), 409) from None
-        for group in groups:
-            out = read_git(root, *command, *group, names=names).split("\0")
+        for i in range(0, len(paths), 200):
+            out = read_git(root, "check-attr", "-z", "filter", "--", *paths[i:i + 200], names=names).split("\0")
             filtered |= {out[j] for j in range(0, len(out) - 2, 3) if out[j + 2] in wanted}
         for r in rows:
             r["unchecked"] = r["path"] in filtered and r["worktree"] not in "?D"
@@ -739,23 +716,15 @@ class Workbench:
                 raise WorkbenchError("Unknown terminal operation.")
             return {"ok": True}
         if action == "open-folder":
-            if osutil.WINDOWS:
-                try:
-                    os.startfile(str(cwd))
-                except OSError:
-                    raise WorkbenchError("Windows could not open this folder. Use Copy path instead.", 409) from None
-            else:
-                run(cwd, ["/usr/bin/open" if sys.platform == "darwin" else "xdg-open", str(cwd)])
+            run(cwd, ["/usr/bin/open" if sys.platform == "darwin" else "xdg-open", str(cwd)])
             return {"ok": True}
         if action == "editor":
             editor = data.get("editor") or "code"
             require(editor in ("code", "cursor", "windsurf", "zed"), "Choose a supported editor.")
             target = inside(cwd, data.get("path") or ".")
             line = int(data.get("line") or 1)
-            args: list[str] | str = [editor, str(target)]
-            if osutil.WINDOWS:
-                args = windows_editor_command(editor, target, line if target.is_file() else None)
-            elif target.is_file() and editor != "zed":
+            args = [editor, str(target)]
+            if target.is_file() and editor != "zed":
                 args = [editor, "--goto", f"{target}:{max(1, line)}"]
             run(cwd, args)
             return {"ok": True}
@@ -763,8 +732,7 @@ class Workbench:
             self.idle_folder(cwd)
             source = inside(cwd, data.get("path") or ".")
             raw = data.get("destination")
-            require(isinstance(raw, str) and (raw.startswith("~") or os.path.isabs(raw)),     # C:\... on Windows
-                    "Choose an absolute destination path.")
+            require(isinstance(raw, str) and raw.startswith(("/", "~")), "Choose an absolute destination path.")
             target = Path(raw).expanduser().resolve()
             require(not target.exists(),
               "The destination already exists. Choose a new name; nothing was overwritten.", 409)

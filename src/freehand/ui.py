@@ -2579,11 +2579,10 @@ class Interactive:
         elif cmd == "/status":
             self.status()
         elif cmd == "/context":
-            editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or (
-                "notepad" if sys.platform == "win32" else "vi")
+            editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "vi"
             path = self.dir / "transcript.json"
             before = path.read_bytes() if path.exists() else b""
-            subprocess.call(osutil.resolve_command(osutil.split_command(editor) + [str(path)]))
+            subprocess.call(osutil.split_command(editor) + [str(path)])
             if self.log is not None:              # the editor may have left the alternate screen
                 sys.stdout.write("\x1b[?1049h")
                 sys.stdout.flush()

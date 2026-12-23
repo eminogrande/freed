@@ -68,9 +68,9 @@ _PRIVATE_HOMES: set[str] = set()
 
 
 def home() -> Path:
-    """$FREEHAND_HOME (default ~/.freehand). On Windows use a private directory; the OS controls its access list.
+    """$FREEHAND_HOME (default ~/.freehand).
 
-    On POSIX, the directory (0700) protects files written with the default umask. Tighten a home created or
+    The directory (0700) protects files written with the default umask. Tighten a home created or
     left wider by an older version the first time this process uses it."""
     path = Path(os.environ.get("FREEHAND_HOME") or (Path.home() / ".freehand"))
     key = str(path)
@@ -504,10 +504,8 @@ def google_credentials_file() -> Path | None:
     named = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
     if named:
         return Path(named).expanduser()
-    if os.environ.get("CLOUDSDK_CONFIG"):                 # as google-auth does: named first, on Windows too
+    if os.environ.get("CLOUDSDK_CONFIG"):                 # as google-auth does: named first
         root = Path(os.environ["CLOUDSDK_CONFIG"])
-    elif os.name == "nt":
-        root = Path(os.environ.get("APPDATA") or Path.home() / "AppData" / "Roaming") / "gcloud"
     else:
         root = Path.home() / ".config" / "gcloud"
     found = root / "application_default_credentials.json"

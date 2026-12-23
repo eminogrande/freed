@@ -5,7 +5,7 @@ const { EventEmitter } = require("node:events");
 const fs = require("node:fs"), path = require("node:path"), vm = require("node:vm");
 const root = path.join(__dirname, "..", "desktop");
 const platform = process.argv[2];
-assert.ok(["darwin", "linux", "win32"].includes(platform));
+assert.ok(["darwin", "linux"].includes(platform));
 const badges = [], listeners = new Map(), sent = [], notices = [];
 let window, desktop;
 

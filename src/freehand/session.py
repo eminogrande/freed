@@ -745,18 +745,7 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
 
 @contextlib.contextmanager
 def _file_lock(d: Path, name: str, *, shared: bool = False) -> Iterator[None]:
-    if not osutil.can_lock():
-        yield
-        return
-    # Validate the session itself even when Windows keeps the locks outside the directory being moved.
     lock = safepath.check_within(sessions_dir(), d / ".state" / name)
-    if osutil.WINDOWS:
-        lock = session_lock_path(d)
-        if name == "checkpoint.lock":
-            lock = lock.with_suffix(".checkpoint.lock")
-        lock = safepath.check_within(auth.home(), lock)
-        if osutil.is_link(lock):
-            raise safepath.OutsideRoot(f"{lock} is a link")
     lock.parent.mkdir(exist_ok=True)
     flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
     with os.fdopen(os.open(lock, flags, 0o600), "r+") as f:
@@ -784,7 +773,7 @@ def locked(d: Path) -> Iterator[None]:
 
 def session_lock_path(d: Path) -> Path:
     """The file a turn in session *d* holds locked while it runs (see osutil.session_lock_path)."""
-    return osutil.session_lock_path(d, auth.home())
+    return osutil.session_lock_path(d)
 
 
 def trash(d: Path) -> Path:
@@ -970,7 +959,7 @@ GIT = ("git", "-c", "core.fsmonitor=false")
 
 def git_root(cwd: Path) -> Path | None:
     try:
-        # Git writes paths as UTF-8 whatever the Windows code page is, so that is how they are read.
+        # Git writes paths as UTF-8, so that is how they are read.
         out = subprocess.run([*GIT, "rev-parse", "--show-toplevel"], cwd=cwd, capture_output=True, text=True,
                              encoding="utf-8", timeout=5)
     except (OSError, subprocess.SubprocessError):

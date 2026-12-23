@@ -94,14 +94,6 @@ async function check() {
   accessible.delete("/repo/.venv/bin/freehand");
   accessible.delete("/resources/freehand/freehand");
   assert.equal(cli(), "/installed/freehand");
-  // On Windows the bundled and the installed CLI are freehand.exe: a file without the suffix is not looked for.
-  context.process.platform = "win32";
-  context.app.isPackaged = true;
-  assert.equal(cli(), null);
-  accessible.add("/resources/freehand/freehand.exe");
-  assert.equal(cli(), "/resources/freehand/freehand.exe");
-  context.process.platform = "darwin";
-  context.app.isPackaged = false;
 
   let setShortcuts, remembered;
   const shortcuts = vm.createContext({ trusted: () => true, buildMenu() {},

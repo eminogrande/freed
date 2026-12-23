@@ -57,22 +57,6 @@
         "rpm"
       ]
     },
-    "win": {
-      "publish": null,
-      "icon": "build/icon.png",
-      "target": [
-        {
-          "target": "nsis",
-          "arch": [
-            "x64"
-          ]
-        }
-      ]
-    },
-    "nsis": {
-      "artifactName": "Freehand-Beta-Setup-${version}.${ext}",
-      "perMachine": false
-    },
     "extraResources": [
       {
         "from": "runtime/freehand",

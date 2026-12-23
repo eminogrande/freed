@@ -2,7 +2,6 @@
 the person, offline, with no model call."""
 from __future__ import annotations
 
-import os
 from pathlib import Path
 import subprocess
 
@@ -42,8 +41,8 @@ def many_branches(cwd: Path, count: int = 205) -> list[str]:
     head = git(cwd, "rev-parse", "HEAD").strip()
     branches = [f"feature/{i:03d}" for i in range(count)]
     subprocess.run(["git", "update-ref", "--stdin"], cwd=cwd,
-                   input="".join(f"create refs/heads/{branch} {head}\n" for branch in branches).encode(),
-                   capture_output=True, check=True)        # bytes: text mode would send git \r\n on Windows
+                   input="".join(f"create refs/heads/{branch} {head}\n" for branch in branches),
+                   text=True, capture_output=True, check=True)
     git(cwd, "switch", branches[0])
     return [*branches, "main"]
 
@@ -199,10 +198,8 @@ def test_push_rejects_leading_dash_branch_name(client):
     evil = cwd / "evil.sh"
     evil.write_text("#!/bin/sh\ntouch PWNED_BY_GITFLOW_PUSH\n")
     evil.chmod(0o755)
-    # Windows cannot store a ref with a path component ending in a dot.
-    ref = "refs/heads/--example" if os.name == "nt" else "refs/heads/--receive-pack=./evil.sh"
-    git(cwd, "update-ref", ref, "HEAD")
-    git(cwd, "symbolic-ref", "HEAD", ref)
+    git(cwd, "update-ref", "refs/heads/--receive-pack=./evil.sh", "HEAD")
+    git(cwd, "symbolic-ref", "HEAD", "refs/heads/--receive-pack=./evil.sh")
     git(cwd, "remote", "add", "origin", ".")
 
     with pytest.raises(WorkbenchError, match="Invalid branch name"):
