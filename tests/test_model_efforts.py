@@ -6,9 +6,6 @@ import pytest
 from freehand import cli, modelmetadata, session, ui
 from freehand.runtime import auth, providers
 from test_provider_conformance import _dummy_agent
-import test_workbench as wb
-
-client = wb.client
 KIMI = "https://api.moonshot.ai/v1"
 
 
@@ -99,22 +96,6 @@ def test_catalog_sync_stores_the_levels_and_a_model_list_refresh_keeps_them(monk
     monkeypatch.setattr(auth, "get_json", lambda *a, **kw: {"data": [{"id": "m"}]})
     session.refresh_models("token", "https://svc.example/v1", providers.CHAT)
     assert session.model_efforts({"api_base": "https://svc.example/v1"}, "m") == ["none", "high"]
-
-
-def test_the_browser_is_offered_and_may_set_only_the_efforts_of_the_model(client, monkeypatch):
-    use_kimi(effort="medium")
-    assert client.request("/api/state")[1]["efforts"] == ["low", "high", "max"]
-    sid = wb.create(client)
-    state = client.request(f"/api/sessions/{sid}")[1]["state"]
-    assert state["efforts"] == ["low", "high", "max"] and state["reasoning_effort"] == "high"
-    status, error = client.request(f"/api/sessions/{sid}/config", {"key": "reasoning_effort", "value": "medium"})
-    assert status == 409 and "low, high or max" in str(error)
-    assert client.request(f"/api/sessions/{sid}/config", {"key": "reasoning_effort", "value": "max"})[0] == 200
-    changed = client.request(f"/api/sessions/{sid}/config", {"key": "model", "value": "kimi-k2.6"})[1]["state"]
-    assert changed["efforts"] == ["none", "high"] and changed["reasoning_effort"] == "high"
-    monkeypatch.setattr(ui, "list_models", lambda cfg: ["kimi-k3.1-pro", "kimi-k2.7-code"])
-    assert client.request(f"/api/sessions/{sid}/models")[1]["efforts"] == {
-        "kimi-k3.1-pro": ["low", "high", "max"], "kimi-k2.7-code": []}
 
 
 def test_the_command_line_refuses_an_effort_the_model_does_not_take(tmp_path, monkeypatch, capsys):

@@ -53,9 +53,7 @@ Codex、Claude Code、Gemini CLI、OpenCode、Pi、DeepSeek Harness と比較し
 
 ## インストール
 
-対応プラットフォームは **macOS と Linux** です。CLI と Web インターフェイスは WSL2 上の
-Linux でも動作します。デスクトップ版のビルド対象は macOS（Apple Silicon と
-Intel）と Linux（x64）です。ビルドの詳細は [desktop/README.md](desktop/README.md) を参照してください。
+対応プラットフォームは **macOS と Linux** です（WSL2 上の Linux でも動作します）。
 
 macOS または Linux の場合：
 
@@ -84,42 +82,10 @@ cd your/project
 freehand                  # interactive session in this directory
 freehand -c               # continue the last session here
 freehand -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
-freehand web              # the same sessions in a browser window
 ```
 
 すべてのコマンド、キー操作、スラッシュコマンド、設定については、[docs/usage.md](docs/usage.md) と
 [docs/config.md](docs/config.md) を参照してください。
-
-### デスクトップアプリ（ベータ版）
-
-<p align="center">
-  <img src="docs/assets/desktop-demo.webp" width="900" alt="Freehand デスクトップアプリがアニメーションロゴとともに起動します。textkit プロジェクトでのリクエストは「Add a word_count function to textkit.py, with tests.」です。GPT-6-astra はコードを読み、関数と七つのテストを追加して実行し、12 件のテストがすべて成功したと報告します。">
-  <br>
-  <sub>デスクトップアプリで動作する GPT-6-astra（起動時から収録）。モデルによる 22 秒間の作業を 2 倍速で再生しています。</sub>
-</p>
-
-デスクトップアプリは必須ではありません。ファイル、変更内容、Git、ターミナルが会話の横に並び、セッションと設定はターミナル版と共有されるため、一方で始めたセッションをもう一方で続けられます。
-
-未署名のプレビュー版インストーラー（macOS Apple Silicon 向け `.dmg`/`.zip` および Linux 向け `.AppImage`、`.deb`、`.rpm`）は
-[GitHub Releases](https://github.com/microsoft/FreeHand/releases) からダウンロードできます。署名・公証済みの macOS
-ビルドはまだ公開していないため、**Freehand.app** を **Applications** にドラッグした後、初回起動前にターミナルで一度だけ次を実行して検疫属性を解除してください：
-
-```bash
-xattr -cr /Applications/Freehand.app
-```
-
-ソースからビルドすることもできます（Node 22.12 以降と、[インストール](#インストール)の手順で導入した
-`freehand` が必要です）。
-
-```bash
-git clone https://github.com/microsoft/FreeHand.git && cd FreeHand/desktop
-npm install
-npm run app        # builds desktop/dist/mac-arm64/Freehand.app; `npm start` runs it without building
-```
-
-サインインはアプリから行うか、`freehand login` を使用します。詳しくは
-[desktop/README.md](desktop/README.md)、[docs/web-ui.md](docs/web-ui.md)、
-[docs/workbench.md](docs/workbench.md) を参照してください。
 
 ## 考え方
 
@@ -139,14 +105,14 @@ https://github.com/user-attachments/assets/ed6a45ba-9923-444d-b872-0a55e5368f16
 | コマンドの実行時間（実行） | 固定のタイムアウトとポーリング間隔 | モデルがコマンドごとにタイムアウトを設定（ジョブのデタッチ実行も可能） |
 | コンテキストに残すもの（記憶） | 固定しきい値での自動圧縮 | モデルが実行時に自身のコンテキストを管理 |
 
-自動圧縮もオプションとして用意されており、既定ではオフです。使いたい場合は **Settings → Context** または
+自動圧縮もオプションとして用意されており、既定ではオフです。使いたい場合は
 `config.json` で有効にできます。詳しくは [docs/config.md](docs/config.md#optional-context-compaction) をご覧ください。
 実装は [pi](https://github.com/badlogic/pi-mono) を基にしています。
 
 タスクの開始前にモデルが目にするのは、約
 0.35K トークンとツール一つだけです。さらに各ターンの後には、自身のメーターも表示されます。内容は、コンテキストサイズ、トークン数（キャッシュされた分を含む）、コスト、経過時間です。
 
-モデル向けの部分は、意図的にこれだけ小さく保っています。一方、人間向けの部分は充実しています。デスクトップアプリ（ベータ版）、ブラウザーインターフェイス（`freehand web`）、ターミナルインターフェイスを備え、Markdown のストリーミング表示、中断、セッションと再開、ターン単位の取り消し、モデルの切り替え、コストとコンテキストの表示、HTML エクスポートに対応しています。
+モデル向けの部分は、意図的にこれだけ小さく保っています。一方、人間向けの部分は充実しています。ターミナルインターフェイスを備え、Markdown のストリーミング表示、中断、セッションと再開、ターン単位の取り消し、モデルの切り替え、コストとコンテキストの表示、HTML エクスポートに対応しています。
 
 ## 結果
 
@@ -195,11 +161,9 @@ Freehand は、ユーザーの権限で動作するローカルツールです�
 - 信頼できないコードには、コンテナーまたは VM を使用してください（[docs/container.md](docs/container.md)）。
 - リポジトリの内容は信頼できない入力です。`AGENTS.md` とプロジェクトのスキルは、信頼済みのフォルダーでのみ読み込まれます。
 - テレメトリはありません。Freehand が通信するのは、ユーザーが設定したモデルサービスと
-  MCP サーバーだけです（Web とデスクトップのインターフェイスでは、応答に含まれる公開
-  Web リンクについて、サイトのファビコンを Google のファビコンサービスから読み込みます。詳しくは
-  [docs/security.md](docs/security.md) を参照してください）。
+  MCP サーバーだけです。詳しくは [docs/security.md](docs/security.md) を参照してください。
 
-取り消し、ローカルファイル、ブラウザーインターフェイスを含むセキュリティモデルの全体は、[docs/security.md](docs/security.md) に記載しています。脆弱性を報告する場合は、[SECURITY.md](SECURITY.md) を参照してください。
+取り消しとローカルファイルを含むセキュリティモデルの全体は、[docs/security.md](docs/security.md) に記載しています。脆弱性を報告する場合は、[SECURITY.md](SECURITY.md) を参照してください。
 
 ## 開発
 

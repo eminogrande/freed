@@ -53,8 +53,7 @@ Freehand 得分最高、成本最低，平均耗时也最短。
 
 ## 安装
 
-支持平台：**macOS 和 Linux**。命令行和 Web 界面也可在 WSL2 的 Linux 环境中运行。
-桌面构建面向 macOS（Apple Silicon 和 Intel）及 Linux（x64），构建说明见 [desktop/README.md](desktop/README.md)。
+支持平台：**macOS 和 Linux**（也可在 WSL2 的 Linux 环境中运行）。
 
 在 macOS 或 Linux 上安装：
 
@@ -69,8 +68,6 @@ pip install freehand-ai
 # 或：uv tool install freehand-ai
 ```
 
-脚本会在缺少 [uv](https://docs.astral.sh/uv/) 时先安装它，再安装 Freehand 及其自带的 Python 3.12。已经装了 uv 的话，等价命令是
-`uv tool install --python 3.12 git+https://github.com/microsoft/FreeHand`。通过 uv tool 安装的版本可用 `freehand update` 升级。
 如果要参与开发，见[开发](#开发)。
 
 ## 快速开始
@@ -83,39 +80,9 @@ cd your/project
 freehand                  # 在当前目录开启交互会话
 freehand -c               # 继续这里的上一次会话
 freehand -p "fix the failing test"   # 无界面运行：过程输出到 stderr，最终总结输出到 stdout
-freehand web              # 在浏览器中打开同样的会话
 ```
 
 全部命令、快捷键、斜杠命令和设置见 [docs/usage.md](docs/usage.md) 和 [docs/config.md](docs/config.md)（英文）。
-
-### 桌面应用（Beta）
-
-<p align="center">
-  <img src="docs/assets/desktop-demo.webp" width="900" alt="Freehand 桌面应用启动时播放 logo 动画，随后在 textkit 项目中输入“Add a word_count function to textkit.py, with tests.”，GPT-6-astra 阅读代码，添加函数和七个测试并运行，最后报告 12 个测试全部通过。">
-  <br>
-  <sub>桌面应用中的 GPT-6-astra，从启动开始录制，模型工作的 22 秒以 2 倍速播放。</sub>
-</p>
-
-桌面应用是可选的：文件、改动、Git 和终端都在对话旁边，并且与终端版共用同一套会话和设置，在一边开始的会话可以在另一边继续。
-
-[GitHub Releases](https://github.com/microsoft/FreeHand/releases) 已提供未签名预览版安装包（macOS Apple Silicon
-`.dmg`/`.zip` 及 Linux `.AppImage`、`.deb` 与 `.rpm`）。由于正式的 Apple 签名公证安装包暂未发布，macOS 用户下载后请先将
-**Freehand.app** 拖入 **Applications**，首次打开前在终端执行一次以下命令解除隔离属性：
-
-```bash
-xattr -cr /Applications/Freehand.app
-```
-
-也可以从源码构建（需要 Node 22.12 及以上，以及按[安装](#安装)装好的 `freehand`）：
-
-```bash
-git clone https://github.com/microsoft/FreeHand.git && cd FreeHand/desktop
-npm install
-npm run app        # 构建 desktop/dist/mac-arm64/Freehand.app；用 `npm start` 可以不构建直接运行
-```
-
-在应用里登录，或使用 `freehand login`。更多说明见 [desktop/README.md](desktop/README.md)、
-[docs/web-ui.md](docs/web-ui.md) 和 [docs/workbench.md](docs/workbench.md)（英文）。
 
 ## 理念
 
@@ -138,7 +105,7 @@ https://github.com/user-attachments/assets/ed6a45ba-9923-444d-b872-0a55e5368f16
 | 命令执行多久（执行） | 固定的超时和轮询间隔 | 模型为每条命令设定超时，也可以把任务放到后台 |
 | 上下文里留什么（记忆） | 到达固定阈值自动压缩 | 模型在运行时动态管理自己的上下文 |
 
-自动压缩仍作为可选功能保留，默认关闭。如果你更喜欢它，可以在 **Settings → Context** 或 `config.json` 中打开，
+自动压缩仍作为可选功能保留，默认关闭。如果你更喜欢它，可以在 `config.json` 中打开，
 详见 [docs/config.md](docs/config.md#optional-context-compaction)。
 自动压缩关闭时，仍有一个兜底：只有上下文即将超出模型窗口时才压缩一次，避免小模型在这里中断。
 其实现改写自 [pi](https://github.com/badlogic/pi-mono)。
@@ -146,7 +113,7 @@ https://github.com/user-attachments/assets/ed6a45ba-9923-444d-b872-0a55e5368f16
 任务开始前，模型看到的只有约 0.35K 个 token 和一个工具。每一轮结束后，模型还能看到自己的用量：上下文大小、token 数
 （含缓存命中部分）、费用和已用时间。
 
-面向模型的部分刻意保持这么小；面向人的部分则很完整：桌面应用（Beta）、浏览器界面（`freehand web`）和终端界面，支持流式
+面向模型的部分刻意保持这么小；面向人的部分则很完整：终端界面，支持流式
 Markdown、随时中断、会话与恢复、逐轮撤销、切换模型、费用和上下文显示以及导出 HTML。
 
 ## 结果
@@ -194,10 +161,9 @@ Freehand 是一个以你的权限运行的本地工具。它没有沙箱，也�
 - 命令以你的身份运行，能访问你的文件、网络、凭据和环境变量。
 - 运行不可信代码时，请使用容器或虚拟机：[docs/container.md](docs/container.md)。
 - 仓库内容属于不可信输入。`AGENTS.md` 和项目技能只在你信任过的文件夹中加载。
-- 没有遥测。Freehand 只与你配置的模型服务和 MCP 服务器通信（在 Web 与桌面界面中，回复里的公网链接会向 Google
-  favicon 服务拉取站点小图标；详见 [docs/security.md](docs/security.md)）。
+- 没有遥测。Freehand 只与你配置的模型服务和 MCP 服务器通信；详见 [docs/security.md](docs/security.md)。
 
-完整的安全模型（包括撤销、本地文件和浏览器界面）见 [docs/security.md](docs/security.md)。报告漏洞请见 [SECURITY.md](SECURITY.md)。
+完整的安全模型（包括撤销和本地文件）见 [docs/security.md](docs/security.md)。报告漏洞请见 [SECURITY.md](SECURITY.md)。
 
 ## 开发
 

@@ -1,4 +1,4 @@
-"""A session driven by a program instead of the terminal interface: the web and desktop interface (server.py).
+"""A session driven by a program instead of the terminal interface.
 
 A Controller owns one session's Agent. It runs each turn in a thread, as the terminal interface does (a snapshot of
 the files first, the environment and instructions in front of the first message, messages typed meanwhile delivered at
@@ -17,7 +17,7 @@ import time
 import uuid
 from collections import deque
 from pathlib import Path
-from typing import Any, Callable, NamedTuple
+from typing import Any, Callable
 
 from freehand import attachments, export, hooks, inputs, session, ui
 from freehand.runtime import imagefiles, osutil
@@ -70,6 +70,14 @@ class ControlError(Exception):
         self.detail = detail
 
 
+class ApiError(Exception):
+    """A file or image asked for by a program is not one it may have: *status* is the HTTP status it would answer."""
+
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
 def clip(text: str, limit: int = OUTPUT_MAX) -> str:
     if len(text) <= limit:
         return text
@@ -82,111 +90,6 @@ def edit_event(data: dict[str, Any], you: bool) -> dict[str, Any]:
     before, after = data.get("tokens_before"), data.get("tokens_after_est")
     return {"type": "context_edit", "you": you, "note": ui.edit_note(data),
             "tokens_before": before, "tokens_after": after}
-
-
-class TurnStart(NamedTuple):
-    offset: int
-    line: int
-    images: int
-    preview: str = ""
-    at: float = 0
-
-
-class HistoryIndex:
-    """Keep turn boundaries and a small parsed tail, never the (much larger) command outputs.
-
-    Journal writes append, even a rewind. Image files from withdrawn messages still occupy their original slots.
-    Older pages end at the next visible question, so a queued message and its work always travel together.
-    """
-    LINES = 420
-    BYTES = 512 * 1024
-    TURNS = 32
-
-    def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.stamp: os.stat_result | None = None
-        self.turns: list[TurnStart] = []
-        self.tail: deque[tuple[int, dict[str, Any]]] = deque(maxlen=self.LINES)
-        self.lines = self.images = 0
-
-    def _extend(self, stream, stamp: os.stat_result) -> None:
-        prev = self.stamp
-        if prev and os.path.samestat(prev, stamp):
-            if prev.st_size == stamp.st_size and prev.st_mtime_ns == stamp.st_mtime_ns:
-                return
-            if prev.st_size < stamp.st_size:
-                stream.seek(prev.st_size)
-        if not stream.tell():
-            self.turns.clear()
-            self.tail.clear()
-            self.lines = self.images = 0
-        self.stamp = None
-        complete = True
-        while (offset := stream.tell()) < stamp.st_size:
-            raw = stream.readline(stamp.st_size - offset)
-            if not raw:
-                return
-            if not raw.endswith(b"\n"):
-                # A writer can still be finishing a record. Never cache that boundary.
-                complete = False
-            try:
-                ev = json.loads(raw)
-            except ValueError:
-                continue
-            if ev.get("kind") == "user":
-                if not ev.get("queued") and not ev.get("context_only"):
-                    preview = export.user_text(str(ev.get("text", "")))[:240]
-                    self.turns.append(TurnStart(offset, self.lines, self.images, preview, ev.get("ts") or 0))
-                self.images += int(ev.get("images") or 0)
-            elif ev.get("kind") == "rewind":
-                del self.turns[max(0, int(ev.get("users") or 0)):]
-            self.lines += 1
-            self.tail.append((offset, ev))
-            while self.tail and stream.tell() - self.tail[0][0] > self.BYTES:
-                self.tail.popleft()
-        if complete:
-            self.stamp = stamp
-
-    def page(self, d: Path, before: str = "", *, sent_only: bool = False) -> dict[str, Any] | None:
-        try:
-            stream = (d / "log" / "journal.jsonl").open("rb")
-        except FileNotFoundError:
-            return None if before else {"history": [], "older": None}
-        with stream, self.lock:
-            stamp = os.fstat(stream.fileno())
-            self._extend(stream, stamp)
-            end = len(self.turns)
-            stop = TurnStart(stamp.st_size, self.lines, self.images)
-            if before:
-                end = int(before.split(":")[0])
-                if not 0 < end < len(self.turns) or before != f"{end}:{self.turns[end].offset}":
-                    return None  # the selected turn was rewound, not merely followed by more turns
-                stop = self.turns[end]
-            first = max(0, end - 1)
-            while first > max(0, end - self.TURNS):
-                prev = self.turns[first - 1]
-                if stop.line - prev.line > self.LINES or stop.offset - prev.offset > self.BYTES:
-                    break
-                first -= 1
-            start = self.turns[first] if first else TurnStart(0, 0, 0)
-            previews = [] if before else [{"text": t.preview, "at": t.at} for t in self.turns[:first]]
-            if self.tail and start.offset >= self.tail[0][0]:
-                records = [ev for pos, ev in self.tail if start.offset <= pos < stop.offset]
-            else:
-                stream.seek(start.offset)
-                records = []
-                for raw in stream.read(stop.offset - start.offset).splitlines():
-                    try:
-                        records.append(json.loads(raw))
-                    except ValueError:
-                        continue
-        older = f"{first}:{start.offset}" if first else None
-        if sent_only:
-            # The composer needs full messages, including queued ones, but not the work between them.
-            inputs = (ev for ev in records if ev.get("kind") in ("user", "rewind"))
-            sent = [e["text"] for e in export.timeline(d, inputs, first) if e["kind"] == "user"]
-            return {"sent": sent, "older": older}
-        return {"history": history(d, records, first, start.images), "previews": previews, "older": older}
 
 
 def history(d: Path, records: list[dict[str, Any]] | None = None, first: int = 0,
@@ -300,7 +203,6 @@ said_item = ui.said_item
 class Controller:
     def __init__(self, session_dir: Path, cwd: Path) -> None:
         self.dir, self.cwd = session_dir, cwd
-        self.history_index = HistoryIndex()
         self.agent = Agent(session_dir)
         self.agent.log_to_stderr = False
         self.agent.observer = self.observe
@@ -329,7 +231,6 @@ class Controller:
         self.titling = False
         self.asked_at = 0.0                               # when the person last sent a message that started a turn
         self._said, self._said_at = "", -1                # the reply being streamed, and the items before it
-        self._reply_start = 0                             # journal offset before the current call
         # Another Freehand process (the terminal, a second server) may run a turn of this session: it holds the
         # session's lock, and what it does goes into the journal. A watcher follows it for the page.
         self.elsewhere = self.locked_elsewhere()
@@ -378,39 +279,6 @@ class Controller:
                 listener(event)
             except Exception:  # noqa: BLE001  (an interface that went away must not stop the turn)
                 pass
-
-    def _reply_written(self, start: int, size: int) -> bool:
-        # The agent appends to items before writing the assistant record. Only the latter is visible to history.
-        if size <= start:
-            return False
-        with (self.dir / "log" / "journal.jsonl").open("rb") as stream:
-            stream.seek(start)
-            while stream.tell() < size:
-                line = stream.readline(size - stream.tell())
-                if not line:
-                    break
-                try:
-                    if json.loads(line).get("kind") == "assistant":
-                        return True
-                except ValueError:
-                    continue  # a partial record is not visible to history either
-        return False
-
-    def opening_history(self, recent: bool) -> dict[str, Any] | None:
-        # A reply can move from the live buffer to the journal while a page is being read. Retry that handoff,
-        # not every text delta, and never hold the stream lock during disk I/O.
-        for _ in range(3):
-            size = self._journal_size()
-            page = self.history_index.page(self.dir) if recent else {"history": history(self.dir)}
-            if page is None:
-                return None
-            with self.lock:
-                said, start, seq = self._said, self._reply_start, self.seq
-            if said and self._reply_written(start, size):
-                said = ""
-            if size == self._journal_size():
-                return {**page, "said": said, "seq": seq}
-        return None
 
     def replay_after(self, last_seq: int) -> list[dict[str, Any]] | None:
         """Events emitted after *last_seq* when still in the ring buffer, or None if the gap is too old."""
@@ -559,10 +427,8 @@ class Controller:
 
     def observe(self, kind: str, data: dict[str, Any]) -> None:
         if kind == "model_call":
-            start = self._journal_size()
             with self.lock:
                 self._said, self._said_at = "", len(self.agent.items)
-                self._reply_start = start
             self.emit({"type": "model_call", "turn": data.get("turn")})
         elif kind == "stream":
             if self.retry:
@@ -1235,13 +1101,12 @@ class Controller:
     IMAGE_FILE_MAX = 20_000_000
 
     def image_file(self, raw: str) -> tuple[bytes, str]:
-        """An image the model shows in a reply (`![...](path)`): read for the page, but only an image (by its bytes),
-        and only from the working directory, its Git worktrees, the session or the temp directories, so a reply
-        cannot put an unrelated file of the machine on the page."""
+        """An image the model shows in a reply (`![...](path)`): read for whoever asks, but only an image (by its
+        bytes), and only from the working directory, its Git worktrees, the session or the temp directories, so a
+        reply cannot put an unrelated file of the machine in front of them."""
         import tempfile
         from freehand import workbench
         from freehand.runtime.agent import image_mime
-        from freehand.server import ApiError
         workdir = Path(self.agent.cfg.get("workdir") or self.cwd).expanduser().resolve()
         path = Path(raw.removeprefix("file://")).expanduser()
         path = (path if path.is_absolute() else workdir / path).resolve()

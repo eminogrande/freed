@@ -9,7 +9,7 @@ import pytest
 
 from fake_providers import FakeAnthropic, FakeChat, text
 from fakes import load_runtime, make_session, meta
-from freehand import cli, connections, server, session
+from freehand import cli, connections, session
 from freehand.runtime import auth, providers
 from freehand.workbench import WorkbenchError
 
@@ -63,9 +63,6 @@ def test_a_bedrock_connection_is_named_for_its_service_in_any_region_and_only_on
     bedrock = {"provider": "anthropic", "api_key_env": "AWS_BEARER_TOKEN_BEDROCK",
                "api_base": "https://bedrock-runtime.eu-central-1.amazonaws.com/anthropic"}
     assert connections.label(bedrock) == "Amazon Bedrock"
-    assert server.Hub.current_service(bedrock) == "bedrock"
-    chat = {**bedrock, "provider": "openai-chat", "api_base": "https://bedrock-runtime.us-west-2.amazonaws.com/openai/v1"}
-    assert server.Hub.current_service(chat) == "bedrock-openai"
     for base in ("https://bedrock-runtime.eu-central-1.amazonaws.com.evil.com/anthropic",
                  "https://evil.com/bedrock-runtime.us-east-1.amazonaws.com/anthropic"):
         assert session.service_of("anthropic", base) is None and connections.label({**bedrock, "api_base": base}) \

@@ -10,7 +10,7 @@ import pytest
 
 from fake_providers import FakeAnthropic, text
 from fakes import FakeResponses, load_runtime, make_session, meta, say
-from freehand import cli, connections, server, session
+from freehand import cli, connections, session
 from freehand.runtime import auth, providers
 from freehand.workbench import WorkbenchError
 
@@ -62,13 +62,12 @@ def test_no_key_is_saved_without_a_resource_name_that_stays_on_azures_host(monke
 def test_an_azure_connection_is_named_for_its_service_and_openais_own_address_is_still_openai():
     azure = {"provider": providers.RESPONSES, "api_key_env": "AZURE_OPENAI_API_KEY",
              "api_base": "https://contoso-ai.openai.azure.com/openai/v1", "model": "prod-gpt"}
-    assert connections.label(azure) == "Azure OpenAI" and server.Hub.current_service(azure) == "azure"
+    assert connections.label(azure) == "Azure OpenAI"
     claude = {"provider": providers.ANTHROPIC, "api_key_env": "ANTHROPIC_FOUNDRY_API_KEY",
               "api_base": "https://contoso-ai.services.ai.azure.com/anthropic"}
-    assert connections.label(claude) == "Azure Foundry Claude" and server.Hub.current_service(claude) == "azure-claude"
-    assert server.Hub.current_service({"provider": providers.RESPONSES, "auth": "api_key"}) == "openai"
+    assert connections.label(claude) == "Azure Foundry Claude"
     assert session.service_of(providers.RESPONSES, "https://contoso-ai.openai.azure.com.evil.com/openai/v1") is None
-    assert server.Hub.current_service({**azure, "api_base": "https://gateway.example/v1"}) is None
+    assert session.service_of(providers.RESPONSES, "https://gateway.example/v1") is None
 
 
 def test_the_page_asks_for_the_resource_and_the_deployment_and_refuses_an_address_left_open():
@@ -87,8 +86,8 @@ def test_the_page_asks_for_the_resource_and_the_deployment_and_refuses_an_addres
 
 
 def test_a_key_saved_for_azure_without_its_resource_is_refused_before_anything_is_written():
-    with pytest.raises(server.ApiError, match="resource name"):
-        server.Hub.preset("azure")
+    with pytest.raises(ValueError, match="resource name"):
+        session.service_settings("azure")
 
 
 def test_azure_openai_gets_the_key_as_a_bearer_token_over_http_and_the_deployment_name(tmp_path, monkeypatch):
