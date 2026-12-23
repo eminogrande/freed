@@ -211,8 +211,8 @@ def cmd_login(args: argparse.Namespace) -> int:
     target = key_target(args)
     if target:
         return login_key(args, *target)
-    print(f"Unknown service {args.service!r}. Freehand signs in to no account: `freehand login openai`, "
-          "`freehand login anthropic`, or another service in `freehand login --help`.", file=sys.stderr)
+    print("Name a service. Freehand signs in to no account: `freehand login openai`, `freehand login anthropic`, "
+          "or another service in `freehand login --help`.", file=sys.stderr)
     return 2
 
 
@@ -223,8 +223,8 @@ def cmd_logout(args: argparse.Namespace) -> int:
         print(f"Removed the saved {target[0]} API key." if store.set_api_key(target[2], None)
               else f"No {target[0]} API key is saved.")
         return 0
-    print(f"Unknown service {args.service!r}. Freehand signs in to no account: `freehand login openai`, "
-          "`freehand login anthropic`, or another service in `freehand login --help`.", file=sys.stderr)
+    print("Name a service. Freehand signs in to no account: `freehand login openai`, `freehand login anthropic`, "
+          "or another service in `freehand login --help`.", file=sys.stderr)
     return 2
 
 

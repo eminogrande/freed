@@ -65,7 +65,7 @@ def stream_events(resp):
 
 def send_sse(handler, events, content_type="text/event-stream"):
     handler.send_response(200)
-    if content_type:                      # the ChatGPT sign-in route sends no Content-Type at all
+    if content_type:                      # a service may send no Content-Type header at all
         handler.send_header("Content-Type", content_type)
     handler.end_headers()
     for ev in events:
