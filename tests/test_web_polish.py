@@ -487,7 +487,7 @@ def test_a_newcomer_adds_a_service_by_picking_it_and_pasting_its_key(page, monke
     # nothing works yet: what new conversations would use says so, and the services are there to pick from
     page.wait_for("Boolean(document.querySelector('#dialog .service-tile[data-service=openai]'))")
     assert "Needs an API key" in page.eval("document.querySelector('#dialog .models-hero').textContent")
-    assert page.eval("document.querySelector('#dialog .service-tile').dataset.service") == "chatgpt"
+    assert page.eval("document.querySelector('#dialog .service-tile').dataset.service") == "openai"
     page.eval("document.querySelector('#dialog .service-tile[data-service=openai]').click()")
     page.wait_for("Boolean(document.querySelector('#dialog input[type=password]'))")
     page.eval("document.querySelector('#dialog input[type=password]').value = 'sk-fixture-only'; "

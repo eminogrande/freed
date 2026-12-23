@@ -20,8 +20,6 @@ def config_of(settings: dict) -> dict:
 
 
 def label(config: dict) -> str:
-    if config.get("provider") == providers.COPILOT:
-        return "GitHub Copilot"
     if config.get("gateway"):
         return "Gateway"
     name, base, env = identity(config)[:3]
@@ -91,10 +89,6 @@ def switch_provider(settings: dict, name: str, extra: dict) -> tuple[dict, list[
 
 def credential(config: dict) -> dict:
     prov = providers.get(config.get("provider") or providers.RESPONSES)
-    if prov.name == providers.COPILOT:
-        from freehand.runtime import copilot
-        return {"source": "sign-in" if copilot.ready() else "", "variable": "COPILOT_GITHUB_TOKEN",
-                "ready": copilot.ready(), "saved": False}
     mode = config.get("auth") or "auto"
     if mode == "google":                                    # Vertex AI: the Google Cloud sign-in, never a saved key
         ready = auth.google_problem() is None
@@ -103,14 +97,10 @@ def credential(config: dict) -> dict:
     source = ""
     if mode == "none":
         source = "none"
-    else:
-        from freehand.runtime.agent import plan_signs
-        if plan_signs(config):
-            source = "sign-in" if auth.Store().has_login() else ""
-        elif os.environ.get(env):
-            source = "environment"
-        elif auth.Store().api_keys().get(env):
-            source = "saved"
+    elif os.environ.get(env):
+        source = "environment"
+    elif auth.Store().api_keys().get(env):
+        source = "saved"
     return {"source": source, "variable": env, "ready": bool(source),
             "saved": bool(auth.Store().api_keys().get(env))}
 
@@ -142,9 +132,6 @@ def overview() -> dict:
     presets[:0] = [
         {"id": "custom", "name": "Custom compatible service", "config": {"provider": providers.CHAT,
          "auth": "api_key"}},
-        {"id": "copilot", "name": "GitHub Copilot", "config": {"provider": providers.COPILOT, "auth": "auto"}},
-        {"id": "chatgpt", "name": "ChatGPT sign-in", "config": {"provider": providers.RESPONSES,
-         "auth": "chatgpt"}},
         {"id": "ollama", "name": "Ollama (local)", "config": {"provider": providers.CHAT,
          "api_base": "http://localhost:11434/v1", "auth": "none"}},
         {"id": "lmstudio", "name": "LM Studio (local)", "config": {"provider": providers.CHAT,
@@ -162,21 +149,12 @@ def validate(config: Any) -> dict:
     config.setdefault("provider", providers.RESPONSES)
     require(config.get("auth") != "none" or config["provider"] != providers.ANTHROPIC,
             "Anthropic Messages currently requires an API key; use an API-key connection.")
-    if config["provider"] == providers.COPILOT:
-        require(config.get("auth") in (None, "auto") and not config.get("gateway")
-                and not config.get("request_extra") and not config.get("max_output_tokens")
-                and (config.get("api_base") or providers.Copilot.api_base)
-                .rstrip("/") == providers.Copilot.api_base, "Copilot uses the official SDK sign-in, not a custom API.")
     if config.get("auth") == "google":
         require(config["provider"] in (providers.CHAT, providers.ANTHROPIC) and not config.get("gateway"),
                 "The Google Cloud sign-in is for Vertex AI's Chat Completions or Claude.")
         require(config["provider"] != providers.ANTHROPIC or providers.VERTEX.fullmatch(str(config.get("api_base"))),
                 "Claude on Vertex AI is reached at https://aiplatform.googleapis.com/v1/projects/<project>/locations/"
                 "<location>.")
-    if config.get("auth") == "chatgpt":
-        require(config["provider"] == providers.RESPONSES and not config.get("gateway")
-                and (config.get("api_base") or "https://api.openai.com/v1").rstrip("/")
-                == "https://api.openai.com/v1", "ChatGPT sign-in requires the official OpenAI Responses endpoint.")
     if config.get("api_base"):
         require("{" not in str(config["api_base"]), "Fill in the region, resource or project in the service's address.")
         config["api_base"] = endpoint(config["api_base"])
@@ -239,8 +217,6 @@ def mutate(request: dict) -> dict:
         require(isinstance(name, str) and 0 < len(name.strip()) <= 80, "Name the connection (1–80 characters).")
         key = request.get("key")
         require(key is None or isinstance(key, str) and 0 < len(key.strip()) <= 20000, "Invalid API key.")
-        require(not (key or request.get("remove_key")) or config["provider"] != providers.COPILOT,
-                "Use GitHub Copilot sign-in instead of saving an API key.")
         require(not (key and request.get("remove_key")), "Choose either replacing or removing the key.")
     models = clean_models(request.get("models")) if operation == "models" else None
     if operation == "models":
@@ -257,10 +233,10 @@ def mutate(request: dict) -> dict:
                         "Choose a default model before using this connection for new conversations.")
             require(cid or len(profiles) < 100, "At most 100 connections may be saved.")
             cid = cid or uuid.uuid4().hex[:12]
-            # Custom connections get isolated credentials unless the person explicitly shares a variable (and those
-            # signed by a sign-in, Copilot's or Google's, take none).
+            # Custom connections get isolated credentials unless the person explicitly shares a variable (and one
+            # signed by the Google sign-in takes none).
             if (not config.get("api_key_env") and not config.get("gateway") and cid != "current"
-                    and config["provider"] != providers.COPILOT and config.get("auth") != "google"):
+                    and config.get("auth") != "google"):
                 config["api_key_env"] = f"FREEHAND_CONNECTION_{cid.upper()}_API_KEY"
             previous = profiles.get(cid)
             check_required = (previous is None or identity(previous["config"]) != identity(config)

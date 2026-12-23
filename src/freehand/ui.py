@@ -43,7 +43,7 @@ from rich.text import Text
 from freehand import (__version__, attachments, brand, cli, connections, export, hooks, inputs, meter, session,
                       style, tui, usercommands)
 from freehand.runtime import auth, osutil, providers
-from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part, plan_signs
+from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part
 from freehand.snapshots import SnapshotConflict, SnapshotError, Snapshots
 from freehand.terminal_theme import TerminalTheme
 
@@ -69,11 +69,11 @@ COMMAND_GROUPS = [
     ("Model", {
         "/model": "switch the model",
         "/effort": "reasoning effort, among those the model takes",
-        "/usage": "this session's tokens and cost (and your ChatGPT plan's page)",
+        "/usage": "this session's tokens and cost",
     }),
     ("Setup", {
-        "/login": "sign in with ChatGPT, or save an OpenAI or Anthropic API key",
-        "/logout": "remove the ChatGPT sign-in or a saved API key",
+        "/login": "save an API key: OpenAI, Anthropic, or another service",
+        "/logout": "remove a saved API key",
         "/mcp": "your MCP servers and their tools",
         "/skills": "the skills a new session here is told about",
         "/theme": "dark or light colours, or auto (the terminal's)",
@@ -187,8 +187,6 @@ def cost_text(agent: Agent, long: bool = True) -> str:
     m = agent.meta
     if not m.get("cost_known", True) or not m["input_tokens"]:
         return ""
-    if m.get("auth") == "chatgpt":
-        return f"≈${m['cost_usd']:.2f}" + (" at API prices" if long else "")
     return f"${m['cost_usd']:.2f}"
 
 
@@ -225,9 +223,6 @@ def key_text(env: str) -> str:
         env and providers.api_key(env) else ""
 
 
-PLAN_SERVICES = ("ChatGPT plan", "GitHub Copilot")      # subscriptions: paid by the month, not by the token
-
-
 def service_text(cfg: dict[str, Any], kind: str = "") -> str:
     """The service a session's requests go to, in a few words for the sidebar: whose plan or key is being used.
     *kind* is the credential its last call was signed with, when it has made one."""
@@ -237,8 +232,6 @@ def service_text(cfg: dict[str, Any], kind: str = "") -> str:
         own = str(getattr(providers.get(provider), "api_base", "") or "").rstrip("/")
     except Exception:  # noqa: BLE001  a provider this version does not know
         own = ""
-    if provider == providers.COPILOT:
-        return "GitHub Copilot"
     if base and own and base != own:
         # a server of the person's own is one service whichever API it is spoken to in: a gateway that serves GPT
         # and Claude is not three
@@ -250,8 +243,6 @@ def service_text(cfg: dict[str, Any], kind: str = "") -> str:
             if spec["provider"] == provider and str(spec.get("api_base") or "").rstrip("/") == base:
                 return f"{spec['label']} API"
         return urlparse_host(base) if base else "No service set"
-    if kind == "chatgpt" or (not kind and plan_signs(cfg)):
-        return "ChatGPT plan"
     return "OpenAI API"
 
 
@@ -272,13 +263,9 @@ def plan_text(agent: Agent) -> str:
         key = key_text(env)
         return (f"Anthropic API{via} · {key}" if key else f"Anthropic API · {unnamed}" if unnamed
                 else "Anthropic API · no key: freehand login anthropic")
-    if provider == providers.COPILOT:
-        return "Using GitHub Copilot subscription (official SDK)"
     if provider == "openai-chat":
         return f"{agent.cfg.get('api_base') or 'set api_base'} · {key_text(env) or 'no API key'}"
     kind = agent.meta.get("auth") or ""
-    if kind == "chatgpt" or (not kind and plan_signs(agent.cfg)):
-        return f"Using ChatGPT plan · Manage usage: {auth.USAGE_URL}"
     if key_text(env):
         return f"Using {key_text(env)}{via}"
     if kind == "api_key":
@@ -813,7 +800,7 @@ class Renderer:
         else:
             self.md.append(line)
 
-    def retry(self, data: dict[str, Any], *, fallback: bool = False) -> None:
+    def retry(self, data: dict[str, Any]) -> None:
         """A model call is tried again. What the failed attempt had already streamed comes off the screen (the
         retry streams the whole reply again); on the full screen the activity line says why, elsewhere a line."""
         self.spinner.stop()
@@ -836,13 +823,10 @@ class Renderer:
         attempt, maximum = data.get("attempt", 1), data.get("max_retries")
         if data.get("waiting_for_network"):
             self.retrying = "Waiting for network · " + self.retrying
-        if not fallback:
-            self.retrying += (f" · {data.get('layer', 'stream')} retry {attempt}/{maximum}" if maximum is not None
-                              else f" · attempt {attempt + 1}")
+        self.retrying += (f" · {data.get('layer', 'stream')} retry {attempt}/{maximum}" if maximum is not None
+                          else f" · attempt {attempt + 1}")
         self.retry_until = data.get("retry_at") or time.time() + float(data.get("wait_s") or 0)
-        if fallback:
-            self.notice(self.retrying, "warn")
-        elif not self.live:
+        if not self.live:
             said = f": {data['detail']}" if data.get("detail") else ""
             count = f"retry {attempt}/{maximum}" if maximum is not None else f"attempt {attempt + 1}"
             self.notice(f"⚠ {data.get('reason')}{said}; retrying in {data.get('wait_s', 0):.1f}s ({count})", "warn")
@@ -861,8 +845,6 @@ class Renderer:
             self.spinner.start("thinking")
         elif kind == "retry":
             self.retry(data)
-        elif kind == "transport_fallback":
-            self.retry({"reason": data["message"], "detail": data.get("detail", ""), "wait_s": 0}, fallback=True)
         elif kind == "stream":
             self.retrying, self.heard = None, True
             event, d = data["event"], data["data"]
@@ -1337,9 +1319,7 @@ class Interactive:
         self.dir = session_dir
         self.agent = Agent(session_dir)
         self.agent.log_to_stderr = False
-        self.agent.login_hint = "/login"           # a failed sign-in is fixed from here, without leaving
         self.agent.observer = self.observe
-        self.agent.steerable = True                # someone types here: a message can steer a running response
         hooks.attach(self.agent, session_dir, self.cwd)
         self.resumed = bool(self.agent.start())
         self.fresh = not self.resumed or not self.agent.items
@@ -1359,7 +1339,7 @@ class Interactive:
             self._said, self._said_at = "", len(self.agent.items)
         elif kind == "stream" and data.get("event") == "response.output_text.delta":
             self._said += (data.get("data") or {}).get("delta", "")
-        elif kind in ("retry", "transport_fallback", "compaction_start", "compaction", "compaction_failed"):
+        elif kind in ("retry", "compaction_start", "compaction", "compaction_failed"):
             self._said = ""                               # the call streams the whole reply again
         with self.hold_lock:
             if kind == "transcript_edit" and self.held is None and self.context_edited(data):
@@ -1667,25 +1647,12 @@ class Interactive:
         self.renderer.notice(f"Resumed · {self.agent.meta['turn']} model calls so far · {head}"
                              + (f" · {share:.0%} context" if share else "") + (f" · {tail}" if tail else ""))
 
-    def refresh_models_later(self) -> None:
-        def work() -> None:
-            try:
-                if session.models_stale() and auth.Store().has_login():
-                    session.refresh_models(auth.Store().access_token(), self.agent.cfg["api_base"])
-                    window = session.context_window(str(self.agent.cfg["model"]))
-                    if window and window != self.agent.cfg.get("context_window"):
-                        self.set_session_config("context_window", window)
-            except Exception:  # noqa: BLE001  (offline or signed out: the built-in table stays in use)
-                pass
-        threading.Thread(target=work, name="freehand-models", daemon=True).start()
-
     def run(self) -> int:
         from prompt_toolkit.patch_stdout import patch_stdout
         if self.log is not None:
             sys.stdout.write("\x1b[?1049h")    # the alternate screen, left once at the end
             sys.stdout.flush()
         self.banner()
-        self.refresh_models_later()
         if connections.saved_models(self.agent.cfg) is None:
             warm_models(self.agent.cfg)              # /model and Alt-P then open at once
         self.prompt = self.make_prompt()
@@ -2390,22 +2357,14 @@ class Interactive:
         self.renderer.info(Deferred(build))
 
     def credentials(self) -> list[str]:
-        """Every credential Freehand could use, by name only: the sign-in, and keys saved or in the environment;
-        the one this session signs with is marked."""
+        """Every credential Freehand could use, by name only: keys saved or in the environment; the one this
+        session signs with is marked."""
         store = auth.Store()
-        acct = store.active()
         found = []
-        chatgpt = self.agent.meta.get("auth") == "chatgpt" or plan_signs(self.agent.cfg)
         env = str(self.agent.cfg.get("api_key_env") or "")
-        if acct and acct.get("refresh_token"):
-            found.append(f"ChatGPT sign-in ({acct.get('email') or acct.get('subject')})"
-                         + ("" if acct.get("plan_usage") else ", plan usage not enabled") + (" (in use)" * chatgpt))
-        from freehand.runtime import copilot
-        if copilot.ready():
-            found.append("GitHub Copilot (official runtime)")
         saved = store.api_keys()
         for name in sorted({v[2] for v in cli.KEY_SERVICES.values()} | set(saved)):
-            used = " (in use)" if name == env and not chatgpt else ""
+            used = " (in use)" if name == env else ""
             if os.environ.get(name):
                 found.append(f"{name} in the environment{used}")
             elif name in saved:
@@ -2625,8 +2584,6 @@ class Interactive:
             calls = m["model_calls"]
             self.say(f"This session: {calls} model call{'s' * (calls != 1)} · in {m['input_tokens']:,}{cached} · "
                      f"out {m['output_tokens']:,}{cost}")
-            if m.get("auth") == "chatgpt":           # the plan's limits are ChatGPT's to show
-                self.say(f"Your ChatGPT plan's usage: {auth.USAGE_URL}", "dim")
         elif cmd == "/login":
             self.login()
         elif cmd == "/logout":
@@ -2648,15 +2605,13 @@ class Interactive:
         """The ways to give Freehand something to sign its requests with, as a list to pick from. Returns whether
         this session has it afterwards."""
         missing = session.credentials_problem(self.agent.cfg) is not None
-        rows = [("Continue with ChatGPT", "your Plus or Pro plan; opens the browser"),
-                ("Paste an OpenAI API key", "kept in auth.json, never shown"),
+        rows = [("Paste an OpenAI API key", "kept in auth.json, never shown"),
                 ("Paste an Anthropic API key", "for Claude models; kept the same way"),
-                ("Another service: OpenRouter, DeepSeek, Gemini…", "paste its API key; or a gateway or local server"),
-                ("Continue with GitHub Copilot", "your Copilot subscription; requires the optional official SDK")]
-        pick = self.select("Set up Freehand" if missing else "Sign in", rows, filterable=False,
+                ("Another service: OpenRouter, DeepSeek, Gemini…", "paste its API key; or a gateway or local server")]
+        pick = self.select("Set up Freehand" if missing else "Add a credential", rows, filterable=False,
                            subtitle=("Nothing to sign requests with yet. " if missing else "")
                            + "Pick how the model is reached; /login brings this list back.")
-        if pick == 3:
+        if pick == 2:
             other = [k for k in (*cli.KEY_SERVICES, *cli.GOOGLE_SERVICES) if k not in ("openai", "anthropic")]
             rows = [((cli.KEY_SERVICES.get(k) or cli.GOOGLE_SERVICES[k])[0],
                      str(session.SERVICES.get(k, {}).get("model") or "")) for k in other]
@@ -2676,59 +2631,12 @@ class Interactive:
                      "that serves several model families. `freehand login --key-env NAME` saves its key.\n"
                      f"How to: docs/gateway.md · {GATEWAY_DOC}")
             return not missing
-        if pick == 4:
-            import argparse
-            from freehand.runtime import copilot
-            # The question `freehand login copilot` asks, put before any device code is shown.
-            if self.select("Keep the GitHub sign-in in a file?", [("Continue", "shows a GitHub device code next"),
-                                                                 ("Cancel", "nothing is saved")],
-                           filterable=False, subtitle=copilot.storage_notice()) == 0:
-                cli.login_copilot(argparse.Namespace(no_browser=False, default=True, allow_plaintext=True))
-            else:
-                self.say("Copilot sign-in cancelled; nothing was saved.", "dim")
-        elif pick == 0:
-            self.login_chatgpt()
-        elif pick in (1, 2):
-            self.login_key(("openai", "anthropic")[pick - 1])
+        elif pick in (0, 1):
+            self.login_key(("openai", "anthropic")[pick])
         ready = self.adopt_credentials() if pick is not None else not missing
         if missing and not ready:
             self.say("Nothing to sign requests with yet: /login brings the choices back.", "warn")
         return ready
-
-    def login_chatgpt(self) -> None:
-        store = auth.Store()
-        hint = cli.remote_sign_in()
-
-        def notify(text: str) -> None:
-            words, _, url = text.partition("\n")
-            self.say(words)
-            # The link as one line of its own with nothing before it: copied from the screen, it still opens.
-            self.c.print(Text(url, style="accent"), overflow="fold", crop=False)
-            if url and self.prompt is not None:
-                tui.copy_to_clipboard(url, self.prompt.app.output)
-                self.say("The link is on the clipboard too.", "dim")
-            if hint:
-                self.say(hint, "warn")
-
-        try:
-            done, got = self.wait("Waiting for the sign-in in your browser",
-                                  lambda: auth.login(store, notify=notify,
-                                                     open_browser=(lambda url: None) if hint else None))
-        except auth.AuthError as exc:
-            self.say(f"Sign-in failed: {exc}", "err")
-            return
-        if not done:
-            self.say("Stopped waiting for the browser; nothing was changed.", "dim")
-            return
-        acct, first = got
-        if not acct.get("plan_usage"):
-            self.say("Plan usage was not granted, so Freehand cannot use your ChatGPT plan with this sign-in. "
-                     "/login again and allow it, or save an API key.", "warn")
-            return
-        self.say(f"Signed in with ChatGPT as {acct.get('email') or acct.get('subject')}.", "ok")
-        if first:
-            self.say("You're using your ChatGPT plan — Freehand's requests count toward your ChatGPT plan "
-                     f"usage. Manage usage: {auth.USAGE_URL}", "bold")
 
     def ask_places(self, service: str, label: str) -> dict[str, str] | None:
         """What the service's address leaves open (a region, a resource, a project); None when the person stops or
@@ -2824,36 +2732,27 @@ class Interactive:
     def logout(self) -> None:
         """Remove a credential: the one there is, or the one picked when there are several."""
         store = auth.Store()
-        acct = store.active()
         found: list[tuple[str, str, str]] = []            # (what to remove, label, detail)
-        if acct and acct.get("refresh_token"):
-            found.append(("chatgpt", "ChatGPT sign-in", str(acct.get("email") or "")))
         for name in sorted(store.api_keys()):
             service = next((v[0] for v in cli.KEY_SERVICES.values() if v[2] == name), None)
             found.append((name, f"{service} API key" if service else f"API key {name}", f"saved as {name}"))
         if not found:
-            self.say("Nothing to remove: no ChatGPT sign-in and no saved API key."
+            self.say("Nothing to remove: no saved API key."
                      + (" A key in the environment is not Freehand's to remove." if self.credentials() else ""), "dim")
             return
         chosen = found
         if len(found) > 1:
             rows = [(label, detail) for _, label, detail in found]
-            rows.append(("All of them", "the sign-in and every saved key"))
+            rows.append(("All of them", "every saved key"))
             pick = self.select("Remove which credential?", rows, filterable=False,
                                subtitle="It is removed from auth.json; a key in the environment is not touched.")
             if pick is None:
                 return
             chosen = found if pick == len(found) else [found[pick]]
         for what, label, _ in chosen:
-            if what == "chatgpt":
-                done, revoked = self.wait("Revoking the ChatGPT sign-in", lambda: auth.logout(store))
-                self.say("Signed out of ChatGPT." if done and revoked else
-                         "Signed out of ChatGPT here; revocation was not confirmed." if done else
-                         "Still revoking the ChatGPT sign-in in the background.")
-            else:
-                store.set_api_key(what, None)
-                self.say(f"Removed the saved {label}." + (f" {what} is still set in the environment and stays in use."
-                                                           if os.environ.get(what) else ""))
+            store.set_api_key(what, None)
+            self.say(f"Removed the saved {label}." + (f" {what} is still set in the environment and stays in use."
+                                                       if os.environ.get(what) else ""))
         if session.credentials_problem(self.agent.cfg):
             self.say("This session has nothing to sign requests with now: /login.", "warn")
 
@@ -3196,11 +3095,6 @@ def warm_models(cfg: dict[str, Any]) -> None:
 
 def _fetch_models(cfg: dict[str, Any]) -> list[str]:
     provider = str(cfg.get("provider") or "openai-responses")
-    if provider == providers.COPILOT:
-        from freehand.runtime import copilot
-        result = copilot.invoke("models")
-        copilot.remember(result["status"])
-        return [m["slug"] for m in result["models"]]
     gw = cfg.get("gateway")
     if gw:                                           # every model the gateway serves, whichever API it takes
         return [m["slug"] for m in auth.list_models(providers.request_key(str(gw.get("api_key_env") or "")),
@@ -3208,13 +3102,6 @@ def _fetch_models(cfg: dict[str, Any]) -> list[str]:
     if cfg.get("auth") == "google":                  # Vertex AI lists no models for its Chat or Claude routes
         raise connections.DiscoveryGuidance(auth.google_problem() or "Vertex AI does not list its models here; enter "
                                             "a model ID, like google/gemini-4-neon or claude-opus-5-5.")
-    official = str(cfg.get("api_base") or "").rstrip("/") == providers.get(providers.RESPONSES).api_base
-    if provider == "openai-responses" and official and plan_signs(cfg):
-        # Not shortened: the server rotates the refresh token before it answers, so a refresh cut off at 5 s leaves a
-        # retired token behind and the next refresh signs the person out.
-        token = auth.Store().access_token()
-        models = session.refresh_models(token, cfg["api_base"], timeout=5)
-        return [m["slug"] for m in models if m.get("visibility", "list") == "list" and m.get("slug")]
     key = None if cfg.get("auth") == "none" else providers.request_key(str(cfg.get("api_key_env") or ""))
     if provider == "anthropic":
         if not key:
@@ -3304,7 +3191,7 @@ def session_rows(found: list[dict[str, Any]], folders: bool = False) -> list[tup
         m = s.get("meta") or {}
         cost = ""
         if m.get("cost_known", True) and float(m.get("cost_usd") or 0) >= 0.01:
-            cost = f" · {'≈' if m.get('auth') == 'chatgpt' else ''}${float(m.get('cost_usd') or 0):.2f}"
+            cost = f" · ${float(m.get('cost_usd') or 0):.2f}"
         calls = f"{s['turns']} call{'s' * (s['turns'] != 1)}"
         title = s["title"] or "(no title)"
         if folders:                                  # the folder first, and a title short enough to leave it room
@@ -3341,7 +3228,7 @@ class JsonEvents:
             self.emit({"type": "tool_end", "name": data["name"], "result": str(data["result"])})
         elif kind == "transcript_edit":
             self.emit({"type": "context_edit", **{k: v for k, v in data.items()}})
-        elif kind in ("retry", "transport_fallback", "compaction_start", "compaction", "compaction_failed"):
+        elif kind in ("retry", "compaction_start", "compaction", "compaction_failed"):
             self.emit({"type": kind, **data})
 
     def close_line(self) -> None:
@@ -3404,7 +3291,7 @@ def run_headless(session_dir: Path, *, console: Console, json_out: Any = None, m
             message = usercommands.expand(workdir, message, project=trusted, taken=COMMANDS) or message
             # leaves the session idle, for the next message
             status, summary = agent.submit(message, on_cancel=stopped, interactive=False)
-            rc = 1 if status in ("error", "stopped_usage_limit") else 0
+            rc = 1 if status == "error" else 0
     except KeyboardInterrupt:
         if not tidied:
             stopped()

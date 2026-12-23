@@ -189,7 +189,7 @@ def test_chinese_covers_the_settings_pages_and_the_pickers(page):
     page.wait_for("document.querySelector('#dialog .pane').textContent.includes('选择你有账户的服务')")
     text = page.eval("document.querySelector('#dialog .page-head').textContent + "
                      "document.querySelector('#dialog .pane').textContent")
-    for english in ("auth.json in", "Continue with ChatGPT", "Add a key", "API key", "The services", "Service",
+    for english in ("auth.json in", "Add a key", "API key", "The services", "Service",
                     "Make default", "New conversations", "Advanced"):
         assert english not in text, english
     page.eval("document.querySelector('#dialog nav button[data-tab=\"defaults\"]').click()")

@@ -207,19 +207,6 @@ def test_a_retry_counts_down_and_says_what_the_service_said():
     assert r.doing() == "Thinking"                                        # it answered: the model thinks
 
 
-def test_transport_fallback_is_shown_once_without_a_retry_count():
-    output = io.StringIO()
-    r = ui.Renderer(Console(file=output, width=160), live=False, draw_spinner=False)
-    r("model_call", {"turn": 1})
-    r("stream", {"event": "response.output_text.delta", "data": {"delta": "unfinished output"}})
-    r("transport_fallback", {"message": "Falling back from WebSockets to HTTPS transport.",
-                             "detail": "The connection closed."})
-    shown = output.getvalue()
-    assert shown.count("Falling back") == 1 and "The connection closed." in shown
-    assert "attempt" not in shown and "retrying in" not in shown
-    assert not r.partial and "attempt" not in r.retrying
-
-
 def test_a_refused_connection_to_this_machine_is_said_soon_with_what_to_start(tmp_path, monkeypatch):
     import socket
     s = socket.socket()

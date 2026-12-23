@@ -1,6 +1,6 @@
-"""A WebSocket client for the Responses API's WebSocket mode, standard library only (the runtime runs on Python 3.9
-with no packages). Text frames of JSON in both directions; enough of RFC 6455 for that: the handshake, masked client
-frames, fragmented server messages, ping and close."""
+"""A WebSocket client for the browser tests' Chrome DevTools Protocol connection, standard library only. Text
+frames of JSON in both directions; enough of RFC 6455 for that: the handshake, masked client frames, fragmented
+server messages, ping and close. It was the runtime's Responses WebSocket client until that transport was cut."""
 from __future__ import annotations
 
 import base64
@@ -15,10 +15,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
-try:
-    from .tcp import connect_tcp
-except ImportError:  # standalone runtime
-    from tcp import connect_tcp
+from freehand.runtime.tcp import connect_tcp
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 

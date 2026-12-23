@@ -6,7 +6,7 @@ from http.server import BaseHTTPRequestHandler
 
 import pytest
 
-from fakes import FakeAuth, FakeResponses, call, developer_texts, say, load_runtime, make_session, send_json, transcript
+from fakes import FakeModelList, FakeResponses, call, developer_texts, say, load_runtime, make_session, send_json, transcript
 from freehand import session, ui
 from test_runtime import serve
 
@@ -36,7 +36,7 @@ def test_benchmark_sessions_without_a_window_keep_the_old_status_line(tmp_path):
 def test_new_sessions_take_the_window_from_the_cache_then_the_table(tmp_path, monkeypatch):
     d = session.create(tmp_path, interactive=True, overrides={"model": "gpt-6-astra"})
     assert json.loads((d / "config.json").read_text())["context_window"] == 272000
-    fake = FakeAuth()
+    fake = FakeModelList()
     try:
         session.refresh_models("t", fake.url + "/v1")           # the fake lists gpt-6.1-sol without a window
     finally:

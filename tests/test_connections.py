@@ -169,10 +169,8 @@ def test_existing_session_gateway_and_discovery_cache_are_not_global(client):
     assert ui.models_key(cfg) != key
 
 
-def test_discovery_does_not_send_chatgpt_token_to_custom_or_api_key_connection(client, monkeypatch):
+def test_discovery_uses_only_the_connections_own_key(client, monkeypatch):
     calls = []
-    monkeypatch.setattr(auth.Store, "has_login", lambda self: True)
-    monkeypatch.setattr(auth.Store, "access_token", lambda self: pytest.fail("must not access ChatGPT token"))
     monkeypatch.setattr(auth, "list_models", lambda token, base: calls.append((token, base)) or [{"slug": "x"}])
     auth.Store().set_api_key("WORK_KEY", "fake-work")
     for mode, base, expected in [("auto", "https://work.example/v1", "fake-work"),
@@ -220,9 +218,9 @@ def test_current_snapshot_does_not_update_default_after_same_profile_endpoint_ch
 def test_legacy_profile_activation_sets_explicit_provider(client):
     session.write_settings({"model": "custom-gpt"})
     client.hub.use_service("anthropic")
-    client.hub.use_service("chatgpt")
+    client.hub.use_service("openai")
     assert session.read_settings()["provider"] == "openai-responses"
-    assert session.read_settings()["model"] == "custom-gpt"
+    assert "model" not in session.read_settings()          # a model belongs to the provider it was chosen for
 
 
 def test_builtin_account_action_reuses_ui_saved_api_key_profile(client):

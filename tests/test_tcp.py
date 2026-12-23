@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from freehand.runtime import tcp, wsclient
+from freehand.runtime import tcp
 
 
 @pytest.fixture
@@ -34,30 +34,6 @@ def network(monkeypatch, request):
     factory.return_value.__enter__.return_value = selector
     monkeypatch.setattr(tcp, 'selectors', SimpleNamespace(DefaultSelector=factory, EVENT_WRITE=2))
     return now, sockets, selector
-
-
-def test_ws_stalled_addresses_share_one_deadline(network):
-    now, sockets, _ = network
-    with pytest.raises(socket.timeout):
-        wsclient._connect('localhost', 443, 'wss', 0.7)
-    assert now[0] == pytest.approx(0.7)
-    for sock in sockets:
-        sock.connect_ex.assert_called_once()
-        sock.close.assert_called_once()
-
-
-@pytest.mark.parametrize('first, delay', [(errno.EINPROGRESS, 0.25), (errno.ECONNREFUSED, 0)])
-def test_only_the_winner_is_returned_with_the_original_timeout(network, first, delay):
-    now, (loser, winner), _ = network
-    loser.connect_ex.return_value = first
-    winner.connect_ex.return_value = 0
-    track = Mock()
-    assert wsclient._connect('localhost', 443, 'wss', 2, track) is winner
-    assert now[0] == pytest.approx(delay)
-    track.assert_called_once_with(winner)
-    winner.settimeout.assert_called_once_with(2)
-    winner.close.assert_not_called()
-    loser.close.assert_called_once()
 
 
 @pytest.mark.parametrize('network', [5], indirect=True)

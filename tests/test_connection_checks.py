@@ -85,7 +85,7 @@ def test_sdk_errors_use_only_status_or_exception_category(client, monkeypatch):
         assert "fixture-private" not in str(result)
 
 
-@pytest.mark.parametrize("mode", ["compatible", "gateway", "chatgpt"])
+@pytest.mark.parametrize("mode", ["compatible", "gateway"])
 def test_discovery_fetches_once_with_a_short_timeout(client, monkeypatch, mode):
     calls = []
 
@@ -97,15 +97,6 @@ def test_discovery_fetches_once_with_a_short_timeout(client, monkeypatch, mode):
     config = {"provider": providers.CHAT, "api_base": "https://fixture.example/v1", "auth": "none"}
     if mode == "gateway":
         config["gateway"] = {"api_base": "https://gateway.example/v1", "api_key_env": "FIXTURE_GATEWAY_KEY"}
-    elif mode == "chatgpt":
-        config = {"provider": providers.RESPONSES, "auth": "chatgpt"}
-        monkeypatch.setattr(auth.Store, "has_login", lambda self: True)
-
-        def access_token(self, timeout=None):
-            assert timeout in (None, 60)   # the refresh keeps its normal timeout: shortening it can sign out
-            return "fixture-only-token"
-
-        monkeypatch.setattr(auth.Store, "access_token", access_token)
     cid = conn.add(client, config=config)
     status, result = wb.post(client, "connection-models", id=cid)
     assert status == 200 and result["models"] == ["fixture-model"]

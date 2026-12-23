@@ -20,7 +20,7 @@ import pytest
 from fakes import FakeResponses, call, make_session, say, transcript
 from freehand import cli, hooks, mcp, server, session, stats
 from freehand.runtime import agent as runtime
-from freehand.runtime import shellenv, wsclient
+from freehand.runtime import shellenv
 from freehand.snapshots import Snapshots
 
 
@@ -147,56 +147,6 @@ def test_a_blocking_hook_that_never_reads_stdin_returns_promptly_with_a_large_ev
     started = time.monotonic()
     assert hooks.run_event("pre_bash", {"command": "x" * 1_000_000}, blocking=True) is None
     assert time.monotonic() - started < 3.0              # the 1 MB event never blocks the hook run
-
-
-# ---- 3. Proxy CONNECT & WebSocket fallback to HTTP ----------------------------------------------------------------- #
-def test_wsclient_connect_proxy_and_responses_fallback_on_network_error(tmp_path, monkeypatch):
-    # Test HTTP CONNECT proxy parsing in wsclient._connect against a tiny local CONNECT responder
-    seen_connect: list[bytes] = []
-    target = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    target.bind(("127.0.0.1", 0))
-    target.listen(1)
-    tport = target.getsockname()[1]
-
-    proxy = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    proxy.bind(("127.0.0.1", 0))
-    proxy.listen(1)
-    pport = proxy.getsockname()[1]
-
-    def run_proxy() -> None:
-        conn, _ = proxy.accept()
-        with conn:
-            req = conn.recv(4096)
-            seen_connect.append(req)
-            conn.sendall(b"HTTP/1.1 200 Connection Established\r\n\r\n")
-            conn.sendall(b"HELLO")
-
-    t = threading.Thread(target=run_proxy, daemon=True)
-    t.start()
-    try:
-        monkeypatch.setattr(wsclient, "_proxy_for", lambda scheme, host: f"http://user:pass@127.0.0.1:{pport}")
-        s = wsclient._connect("api.example.test", tport, "wss", 5.0)
-        try:
-            assert s.recv(5) == b"HELLO"
-        finally:
-            s.close()
-    finally:
-        proxy.close()
-        target.close()
-    assert b"CONNECT api.example.test:" in seen_connect[0] and b"Proxy-Authorization: Basic" in seen_connect[0]
-
-    # Test Responses.send falls back immediately to HTTP when WebSocket connect raises OSError
-    srv = FakeResponses([[say("via-http")]])
-    try:
-        h = make_session(tmp_path, srv.url, mid_turn_steering=True)
-        agent = runtime.Agent(h)
-        agent.steerable = True
-        monkeypatch.setattr(wsclient, "WebSocket", lambda *a, **kw: (_ for _ in ()).throw(OSError("proxy blocked")))
-        assert agent.run() == 0
-        assert agent._ws_off is True
-    finally:
-        srv.close()
-    assert len(srv.requests) == 1
 
 
 # ---- 4. Concurrency lock, Content-Length validation, timeout bounds ------------------------------------------------ #

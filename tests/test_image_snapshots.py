@@ -81,7 +81,6 @@ def test_missing_or_invalid_image_does_not_remove_valid_neighbors(tmp_path):
 
 
 def test_fork_and_provider_switch_replay_the_same_snapshot(tmp_path):
-    from freehand.copilot_bridge import history
     from freehand.runtime import imagefiles
 
     d = session.create(tmp_path, interactive=True, overrides={"provider": providers.CHAT})
@@ -96,14 +95,11 @@ def test_fork_and_provider_switch_replay_the_same_snapshot(tmp_path):
     branch = session.fork(d)
     other = Agent(branch)
     other.start()
-    for target in (providers.RESPONSES, providers.ANTHROPIC, providers.CHAT, providers.COPILOT):
+    for target in (providers.RESPONSES, providers.ANTHROPIC, providers.CHAT):
         other.switch_api("demo", target)
         wire = imagefiles.outgoing(other, target)
         assert base64.b64encode(PNG).decode() in json.dumps(wire)
         assert "base64" not in (branch / "transcript.json").read_text()
-        if target == providers.COPILOT:
-            blob = history(wire)[0]["data"]["attachments"][0]
-            assert base64.b64decode(blob["data"]) == PNG
 
 
 @pytest.mark.parametrize("bad", ["file://other-host/shot.png", "file:///etc/shot.png", "freehand-image:invalid"])

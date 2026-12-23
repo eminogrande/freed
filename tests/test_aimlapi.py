@@ -30,11 +30,8 @@ def new_config(tmp_path):
 
 
 def test_login_aimlapi_saves_key_and_uses_chat_endpoint_without_changing_default_login(tmp_path, monkeypatch, capsys):
-    seen = []
-    monkeypatch.setattr(auth, "login", lambda *a, **kw: seen.append(True) or ({"email": "u@example.com",
-                                                                              "plan_usage": True}, True))
-    assert cli.main(["login"]) == 0 and seen == [True]
-    capsys.readouterr()
+    assert cli.main(["login"]) == 2                               # no service: a key is the only sign-in
+    assert "freehand login openai" in capsys.readouterr().err
     assert login(monkeypatch, "aimlapi") == 0
     out = capsys.readouterr().out
     assert "New sessions use AI/ML API" in out and KEY not in out

@@ -82,7 +82,7 @@ pip install freehand-ai
 ### 터미널
 
 ```bash
-freehand login            # Continue with ChatGPT (Plus or Pro); or an API key: freehand login openai | anthropic
+freehand login openai     # API 키 저장: freehand login openai | anthropic
 cd your/project
 freehand                  # interactive session in this directory
 freehand -c               # continue the last session here
@@ -188,7 +188,7 @@ Claude Sonnet 5.5(Claude Code 41.6% 대 34.9%), DeepSeek V4.1 Flash(DeepSeek Har
 
 | 공급자 | 로그인 방법 |
 |---|---|
-| OpenAI(기본값) | ChatGPT Plus 또는 Pro 요금제는 `freehand login`, API 키는 `freehand login openai` |
+| OpenAI(기본값) | `freehand login openai`(API 키) |
 | Anthropic | `freehand login anthropic` 실행 후 `freehand --provider anthropic` |
 | 모든 OpenAI 호환 Chat Completions API | `freehand --provider openai-chat --api-base <url> --api-key-env <VAR>` |
 | LiteLLM 같은 게이트웨이(키 하나로 GPT, Claude, Gemini 사용) | [docs/gateway.md](docs/gateway.md) |

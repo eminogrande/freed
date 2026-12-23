@@ -99,7 +99,7 @@ def test_another_tool_resets_the_empty_reply_count(tmp_path):
     assert meta(h)["finish_summary"] == "Finished."
 
 
-def test_an_empty_response_keeps_a_message_delivered_mid_call(tmp_path, monkeypatch):
+def test_a_message_queued_during_a_call_is_delivered_once_at_the_next_call(tmp_path, monkeypatch):
     h = make_session(tmp_path, "http://127.0.0.1:9", auth="none")
     mod = load_runtime(h)
     mod.RETRY_DELAY_S = 0.01
@@ -111,8 +111,7 @@ def test_an_empty_response_keeps_a_message_delivered_mid_call(tmp_path, monkeypa
         sent.append(list(agent.items))
         if len(sent) == 1:
             agent.queue_message("also check this")
-            return {"status": "completed", "_steered": ["also check this"], "output": [
-                agent.provider.user([{"type": "input_text", "text": "also check this"}])]}
+            return {"status": "completed", "output": []}          # empty: the call is tried again
         return {"status": "completed", "output": [say("Finished.")]}
 
     monkeypatch.setattr(agent, "call_model", respond)

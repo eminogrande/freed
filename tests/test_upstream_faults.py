@@ -93,7 +93,7 @@ def test_responses_requests_leave_out_reasoning_that_cannot_verify(tmp_path):
                    {"type": "reasoning", "id": "rs1", "summary": [], "encrypted_content": "enc"},
                    {"type": "reasoning", "id": "rs2", "summary": []},
                    {"type": "reasoning", "summary": [], "encrypted_content": ""}]
-    sent = agent.provider.body(agent, False)["input"]
+    sent = agent.provider.body(agent)["input"]
     assert [i.get("encrypted_content") for i in sent if i.get("type") == "reasoning"] == ["enc"]
     assert len(agent.items) == 4
 

@@ -3,8 +3,7 @@
 ## Commands
 
 ```bash
-freehand login            # Continue with ChatGPT: requests count toward your ChatGPT plan (Plus or Pro)
-freehand login anthropic  # or save an API key instead (also: login openai); it is asked for, never an argument
+freehand login openai     # save an API key (also: login anthropic); it is asked for, never an argument
 freehand status           # which credentials are there
 cd your/project
 freehand                  # interactive session in this directory
@@ -27,17 +26,16 @@ freehand gc               # reclaim disk space under ~/.freehand (--days 30, --d
 freehand update           # upgrade with whichever tool installed Freehand
 ```
 
-Without a ChatGPT sign-in, the OpenAI API key is used: `OPENAI_API_KEY`, or the one saved with
-`freehand login openai`. With nothing to sign in with, an interactive session opens on the choices (continue with
-ChatGPT, paste an OpenAI or an Anthropic API key, or how to set up a gateway or a local server) and sends nothing
-until one is there; a pasted key is typed unseen and kept in `~/.freehand/auth.json` only. `/login` brings the same
-list back at any time.
+Freehand signs in to no account: it uses an API key, `OPENAI_API_KEY`, or the one saved with
+`freehand login openai`. With nothing to sign in with, an interactive session opens on the choices (paste an OpenAI
+or an Anthropic API key, or how to set up a gateway or a local server) and sends nothing until one is there; a pasted
+key is typed unseen and kept in `~/.freehand/auth.json` only. `/login` brings the same list back at any time.
 
 ## Providers
 
 | Provider | Flag | Credentials |
 |---|---|---|
-| OpenAI Responses (default) | none | `freehand login` (ChatGPT plan), `freehand login openai` or `OPENAI_API_KEY` |
+| OpenAI Responses (default) | none | `freehand login openai` or `OPENAI_API_KEY` |
 | Anthropic Messages | `--provider anthropic` | `freehand login anthropic` or `ANTHROPIC_API_KEY` |
 | OpenAI-compatible Chat Completions | `--provider openai-chat --api-base <url> --api-key-env <VAR>` | the variable you name, or `freehand login --key-env <VAR>` |
 
@@ -104,8 +102,8 @@ sharing.
 | `/status`, `/usage` | model, credentials, context, token use, MCP servers and skills |
 | `/new` (or `/clear`), `/rename` | start a fresh session (in the same folder, as trusted as this one), name this one |
 | `/mcp` | your MCP servers; pick one to list its tools (`/mcp NAME`) |
-| `/login` | continue with ChatGPT or paste an API key (typed unseen) |
-| `/logout` | remove the ChatGPT sign-in or a saved key; asks which when there are several |
+| `/login` | paste an API key (typed unseen) |
+| `/logout` | remove a saved key; asks which when there are several |
 | `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
 
 With `auto`, supported terminals notify Freehand when their appearance changes. Other terminals are detected at
@@ -224,8 +222,7 @@ See also the [interface controls guide](web-ui.md) for previews, code wrapping a
   or dropped goes with the message as a fenced block. In the desktop app, other files appear as removable cards
   with their name, type, size and an optional native preview; the model receives the local path. Hold Shift while
   dropping to insert an editable path instead. Your own commands (below) are listed after `/`. Enter while the
-  model works sends the message to its next step, or, with a GPT-6 model at OpenAI, steers the response it is
-  writing (below). Cmd/Ctrl-Enter queues a separate follow-up until the turn finishes; Shift-Enter adds a new line,
+  model works sends the message to its next step (below). Cmd/Ctrl-Enter queues a separate follow-up until the turn finishes; Shift-Enter adds a new line,
   and Esc stops the model. A queued message can be taken back ("take back") until the model reads it;
   ones a stop left unsent come back into the input. ↑ and ↓ go through what you sent, as in the terminal. What you
   type stays in the input when you pick a model, switch sessions or reload, and anything that comes back to the
@@ -244,8 +241,8 @@ See also the [interface controls guide](web-ui.md) for previews, code wrapping a
   words in the conversation, opening folded work where they are (⌘G for the next). ⇧⌘O starts a new session in a
   browser, which keeps ⌘N for itself.
 - **Settings.** General (how the model's thinking shows, the editor files open in, a notification when a reply is
-  ready while you are elsewhere), Appearance (light or dark, type, density, language), Shortcuts, Models (sign in
-  with ChatGPT or save an API key), Context, MCP servers (add, check, remove), Skills, Usage, Workspaces, Trash,
+  ready while you are elsewhere), Appearance (light or dark, type, density, language), Shortcuts, Models (save an
+  API key), Context, MCP servers (add, check, remove), Skills, Usage, Workspaces, Trash,
   Advanced (the defaults new conversations start with) and About.
 - **Projects.** The sidebar lists the folders you have worked in, each with its sessions. `+` beside "Projects"
   adds a folder; `+` beside a project starts a session in it; its menu takes it off the list (the sessions stay,
@@ -342,7 +339,7 @@ is off when the working directory is your home directory.
 
 | Path | Contents |
 |---|---|
-| `~/.freehand/auth.json` | credentials (mode 0600): the ChatGPT sign-in and saved API keys |
+| `~/.freehand/auth.json` | credentials (mode 0600): saved API keys |
 | `~/.freehand/config.json` | your settings: every key is in [config.md](config.md) |
 | `~/.freehand/AGENTS.md` | your own instructions for every session |
 | `~/.freehand/skills/` | your skills |
@@ -367,19 +364,12 @@ per command.
 The cost shown to you and to the model comes from a built-in table of list prices
 (`PRICING` in [`runtime/agent.py`](../src/freehand/runtime/agent.py), with the date each block was read). Providers
 change prices; when the table is out of date, set `pricing_per_token` in a session's `config.json`. A model the table
-does not know shows no cost rather than a wrong one. With a ChatGPT sign-in the figure is what the tokens would cost
-at API prices, not what you are charged.
+does not know shows no cost rather than a wrong one.
 
-## Steering a running response
+## Messages sent while the model works
 
-A message you send while the model works normally waits for its next step: after the command it is running, before
-it is called again. With the GPT-6 family at OpenAI (a ChatGPT sign-in or an OpenAI API key), the interactive
-session and the browser instead use the Responses API's WebSocket mode and send the message into the response the
-model is writing (`response.steer`). The service lets the model finish the item it is on (a paragraph of its reply,
-a thought, a tool call) and continues in a new response that has your message, so the model changes course without
-first finishing what it was doing. A response that ends in a command is not continued by the service; your message
-then goes with the command's output, as before. `"mid_turn_steering": false` in `config.json` turns this off,
-`true` turns it on for a gateway that supports it; headless runs never use it.
+A message you send while the model works waits for its next step: after the command it is running, before it is
+called again. Headless runs do the same.
 
 ### Local images in an edited transcript
 
