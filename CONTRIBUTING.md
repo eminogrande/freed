@@ -62,7 +62,6 @@ src/freehand/control.py  a session driven by a program; server.py and web/ the b
 src/freehand/mcp.py      MCP client behind `freehand mcp`
 desktop/                 Electron shell around `freehand web`
 src/freehand/prompt.md   system prompt ({transcript_path} and {image_part} are filled in at startup)
-src/freehand/integrations/harbor.py   Harbor adapter for benchmark runs
 tests/                   offline tests against scripted fake model APIs
 ```
 

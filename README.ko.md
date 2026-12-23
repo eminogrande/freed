@@ -38,7 +38,7 @@ DeepSeek Harness와 비교한 결과, 실행한 모든 설정에서 가장 높�
 발휘합니다. 성능이 낮은 모델에서는 여전히 기존 하네스가 더 나은 결과를 냅니다([결과](#결과)).
 
 [빠른 시작](#빠른-시작) · [논문](https://arxiv.org/abs/2612.02442) · [사용법](docs/usage.md) ·
-[게이트웨이](docs/gateway.md) · [벤치마크](docs/benchmarks.md) · [보안](docs/security.md) · [변경 내역](CHANGELOG.md)
+[게이트웨이](docs/gateway.md) · [보안](docs/security.md) · [변경 내역](CHANGELOG.md)
 
 > 알파 버전입니다. **Freehand에는 샌드박스가 없습니다.** 모델의 명령은 사용자의 권한으로 실행되며, 실행 전에 확인을
 > 요청하지도 않습니다. 신뢰할 수 없는 코드에는 컨테이너나 VM을 사용하고([방법](docs/container.md)), [보안
@@ -210,18 +210,6 @@ Claude Sonnet 5.5(Claude Code 41.6% 대 34.9%), DeepSeek V4.1 Flash(DeepSeek Har
 퍼스트파티 하네스가 더 적합할 수 있습니다.
 
 그 밖의 베이스라인, 어블레이션, 분석은 논문에서 확인할 수 있습니다.
-
-### 벤치마크 실행
-
-**벤치마크 평가에는 Freehand의 헤드리스 런타임을 사용하세요.** 대화형 버전과 동일한 에이전트 루프와 기본 시스템 프롬프트를 사용하지만,
-모델에 사용자용 명령 설명을 요청하지 않습니다. 진행 상황 안내와 후속 질문 제안은 기본적으로 꺼져 있습니다.
-
-- **Harbor 기반 벤치마크:** 내장 [Harbor 어댑터](docs/benchmarks.md#using-harbor)를 사용하세요.
-- **기타 평가 프레임워크:** 작업 환경에서 [Freehand 런타임](src/freehand/runtime/)을 직접 실행하세요.
-  기본 Responses API를 사용할 때는 Python 3.9 이상과 표준 라이브러리만 있으면 됩니다.
-- **간단한 자동화:** `freehand -p`를 사용하면 로컬 설정을 유지하면서 비대화형으로 실행할 수 있습니다.
-
-설치 및 설정 방법은 [벤치마크 실행](docs/benchmarks.md)을 참조하세요.
 
 ## 모델 및 공급자
 

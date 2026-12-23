@@ -36,7 +36,7 @@ def test_changelog_edit_reminded_except_on_release_branches():
     assert hygiene.evaluate_pr(["CHANGELOG.md"], "Prepare v0.1.3", "release/0.1.3") == []
 
 
-def test_core_files_trigger_benchmark_and_runtime_reminder():
+def test_core_files_trigger_model_facing_and_runtime_reminder():
     notes = hygiene.evaluate_pr(["src/freehand/runtime/providers.py"], "Add timeout.", "fix/timeout")
     assert len(notes) == 1
     assert "Model-facing / runtime core" in notes[0]

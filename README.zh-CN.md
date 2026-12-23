@@ -37,7 +37,7 @@ Freehand 得分最高、成本最低，平均耗时也最短。
 更好（见[结果](#结果)）。
 
 [快速开始](#快速开始) · [论文](https://arxiv.org/abs/2612.02442) · [使用说明](docs/usage.md) · [网关](docs/gateway.md) ·
-[基准测试](docs/benchmarks.md) · [安全](docs/security.md) · [更新日志](CHANGELOG.md)
+[安全](docs/security.md) · [更新日志](CHANGELOG.md)
 
 > Alpha 阶段。**Freehand 没有沙箱：** 模型执行的命令拥有你的全部权限，执行前不会询问。运行不可信代码时请使用容器或虚拟机
 > （[方法](docs/container.md)），并阅读[安全模型](docs/security.md)。
@@ -203,18 +203,6 @@ Harness 以及同样只用 bash 的 mini-swe-agent。在同一批机器、同一
 模型；用较小的模型时，该模型的第一方框架可能更合适。
 
 其他基线、消融实验和分析见论文。
-
-### 运行基准测试
-
-**进行基准评测时，请使用 Freehand 的无交互运行时（Headless Runtime）。** 它与交互式产品共用相同的 Agent Loop 和基础系统提示词，
-但不要求模型生成面向用户的命令描述。交互式进度汇报和下一句建议默认关闭。
-
-- **基于 Harbor 的基准测试：** 使用内置的 [Harbor 适配器](docs/benchmarks.md#using-harbor)。
-- **其他评测框架：** 在任务环境中直接运行 [Freehand Runtime](src/freehand/runtime/)。使用默认的 Responses API 时，
-  仅需 Python 3.9+ 和标准库。
-- **简单自动化：** 使用 `freehand -p` 进行非交互式执行，同时保留本地配置。
-
-安装和配置方法见[基准测试文档](docs/benchmarks.md)。
 
 ## 模型与服务商
 
