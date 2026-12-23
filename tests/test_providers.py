@@ -645,45 +645,6 @@ def test_the_gateway_setting_picks_the_api_from_the_model_name(tmp_path):
     assert pinned["model"] == "gw-gpt-6-astra" and pinned["accounts"] == {"gw-": "team-a"}
 
 
-def test_model_switches_a_live_session_from_gpt_to_claude_and_back(tmp_path, monkeypatch):
-    from fakes import FakeResponses, call, say
-    from repl_driver import Driver, wait_until
-    monkeypatch.setenv("GW_KEY", "k")
-    gpt = FakeResponses([[call("bash", 1, command="echo hi")], [say("GPT here.")], [say("GPT again.")]])
-    claude = FakeAnthropic([[text("Claude here.")]])
-    try:
-        session.save_setting("gateway", {"api_base": gpt.url + "/v1", "api_key_env": "GW_KEY",
-                                         "anthropic_api_base": claude.url})
-        session.save_setting("model", "gpt-6-astra")
-        d = session.create(tmp_path, interactive=True)
-        drv = Driver(d, tmp_path)
-        drv.turn("run something")
-        drv.send("/model claude-opus-5-5\r")
-        wait_until(lambda: "Model: claude-opus-5-5" in drv.out, what="the switch")
-        drv.turn("your turn, Claude")
-        drv.send("/model gpt-6-astra\r")
-        wait_until(lambda: "Model: gpt-6-astra" in drv.out, what="the switch back")
-        drv.turn("and GPT again")
-        drv.quit()
-    finally:
-        gpt.close()
-        claude.close()
-    body = claude.requests[0]
-    assert body["model"] == "claude-opus-5-5" and "add it as an image block to" in body["system"]
-    msgs = body["messages"]
-    tool_use = [b for m in msgs if m["role"] == "assistant" for b in m["content"] if b.get("type") == "tool_use"]
-    assert tool_use and tool_use[0]["id"] == "call_bash_1"
-    sent = json.dumps(msgs)
-    assert '"tool_result"' in sent and "was converted to the Anthropic Messages API format" in sent
-    assert "encrypted_content" not in sent and "reasoning" != msgs[0].get("type")
-    back = gpt.requests[-1]
-    assert "add it as an input_image part to" in back["instructions"]
-    assert any(i.get("type") == "function_call" and i["call_id"] == "call_bash_1" for i in back["input"])
-    assert "Claude here." in json.dumps(back["input"]) and "converted to the OpenAI Responses API format" in json.dumps(back["input"])
-    assert json.loads((d / "config.json").read_text())["provider"] == "openai-responses"
-    assert session.load_settings()["model"] == "gpt-6-astra" and "Claude here." in drv.out
-
-
 def test_cancel_cuts_urllib_and_anthropic_during_ttft_before_headers_arrive(tmp_path, monkeypatch):
     """Clicking Stop while a model is still thinking (before HTTP response headers arrive) must abort at once."""
     import http.server

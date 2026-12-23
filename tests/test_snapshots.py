@@ -1,14 +1,13 @@
 """Per-turn snapshots and /undo."""
 from __future__ import annotations
 
-import re
 import subprocess
 import time
 from pathlib import Path
 
 import pytest
-from fakes import FakeResponses, call, developer_texts, say
-from repl_driver import Driver, wait_until
+from fakes import FakeResponses, call, say
+from repl_driver import wait_until
 from freehand import session
 from freehand.snapshots import SnapshotConflict, SnapshotError, Snapshots, ignores_case
 
@@ -117,65 +116,6 @@ def test_two_undos_go_back_two_turns(tmp_path):
 def test_undo_is_off_in_the_home_directory(tmp_path):
     snaps = Snapshots(tmp_path, Path.home())
     assert snaps.disabled and snaps.checkpoint("x") is None
-
-
-def test_undo_command_in_the_repl_restores_files_and_tells_the_model(tmp_path):
-    work = tmp_path / "project"
-    work.mkdir()
-    (work / "keep.txt").write_text("original")
-    srv = FakeResponses([[call("bash", 1, command="echo changed > keep.txt && echo new > added.txt")], [say("Done.")],
-                         [say("Understood.")]])
-    try:
-        session.save_setting("api_base", srv.url)
-        drv = Driver(session.create(work, interactive=True), work)
-        drv.turn("change the files")
-        assert (work / "keep.txt").read_text() == "changed\n"
-        drv.send("/undo\r")
-        wait_until(lambda: "Restore the files" in drv.out, what="the undo question")
-        time.sleep(0.3)
-        drv.send("\x1b[B\r")                                 # the picker starts on "No, keep them": down, Enter
-        wait_until(lambda: "Undone: 2 files restored" in drv.out, what="the undo")
-        drv.turn("what now?")
-        drv.quit()
-    finally:
-        srv.close()
-    assert (work / "keep.txt").read_text() == "original" and not (work / "added.txt").exists()
-    assert re.search(r"remove \(added\) +added\.txt", drv.out) and re.search(r"restore +keep\.txt", drv.out)
-    notes = developer_texts(srv.requests[2]["input"])
-    assert any("the user undid the file changes" in t and "keep.txt" in t for t in notes)
-
-
-def test_undo_in_the_repl_asks_before_overwriting_an_edit_and_the_next_undo_puts_it_back(tmp_path):
-    work = tmp_path / "project"
-    work.mkdir()
-    (work / "keep.txt").write_text("original\n")
-    srv = FakeResponses([[call("bash", 1, command="echo changed > keep.txt")], [say("Done.")], [say("Understood.")]])
-    try:
-        session.save_setting("api_base", srv.url)
-        drv = Driver(session.create(work, interactive=True), work)
-        drv.turn("change the file")
-        (work / "keep.txt").write_text("mine\n")
-        drv.send("/undo\r")
-        wait_until(lambda: "Restore the files" in drv.out, what="the undo question")
-        time.sleep(0.3)
-        drv.send("\x1b[B\r")
-        wait_until(lambda: "keep.txt changed after the agent edited it, in the same places" in drv.out,
-                   what="the conflict, then the overwrite question")
-        time.sleep(0.3)
-        drv.send("\x1b[B\r")                                 # "No, keep my changes" first: down, Enter
-        wait_until(lambda: "Undone: 1 file restored" in drv.out, what="the forced undo")
-        assert (work / "keep.txt").read_text() == "original\n"
-        drv.send("/undo\r")
-        time.sleep(0.6)                                      # the put-back question
-        drv.send("\x1b[B\r")
-        wait_until(lambda: "Put back 1 file" in drv.out, what="the put-back")
-        drv.turn("what now?")
-        drv.quit()
-    finally:
-        srv.close()
-    assert (work / "keep.txt").read_text() == "mine\n"
-    notes = developer_texts(srv.requests[2]["input"])
-    assert any("put back their own changes to these files: keep.txt" in t for t in notes)
 
 
 def test_large_files_and_what_can_be_made_again_are_left_out_and_stay_out(tmp_path, monkeypatch):

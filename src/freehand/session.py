@@ -667,7 +667,8 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     """A new session in *d*'s folder holding its conversation: the transcript (or *items*, the part of it kept),
     the journal it is shown from (with a rewind of every message from number *rewind_users* on), the message
     records (or *messages*), the images and the file snapshots; titled "… (branch)". *d* is left as it is, and so
-    are the files in the folder: both sessions work on them. (/fork in the terminal, `--resume ID --fork`.)"""
+    are the files in the folder: both sessions work on them. (the fork lives in the copy this function makes.)
+    """
     import shutil
 
     from freehand.runtime.agent import Agent

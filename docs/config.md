@@ -11,12 +11,11 @@ Freehand keeps everything under `~/.freehand/` (or `$FREEHAND_HOME`).
 | `sessions/` | one directory per session |
 | `workspaces/` | persistent working directories for No project sessions; kept when conversations are deleted |
 | `models.json` | cached model list and context windows |
-| `history` | what you typed, for the up arrow |
 
 ## `config.json`
 
-One JSON object. Every key is optional. Slash commands write some of them (`/model`, `/effort`, `/theme`,
-`/thinking`), and so does the question about trusting a folder.
+One JSON object. Every key is optional. `session_titles` and `projects` are written by Freehand; the trust
+answers in `projects` are yours to write by hand.
 
 A file that is not valid JSON stops Freehand at startup with the line and column of the mistake. It is never
 replaced by defaults and never written over.
@@ -26,8 +25,8 @@ replaced by defaults and never written over.
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `provider` | `openai-responses`, `anthropic`, `openai-chat` | `openai-responses` | the API of new sessions; `--provider` overrides it for one |
-| `model` | a model name | `gpt-6.1-sol`, or `claude-opus-5-5` with `anthropic` | written by `/model`; `--model` overrides it |
-| `reasoning_effort` | `low`, `medium`, `high`, `xhigh`, `max` | `high` | written by `/effort`; `--effort` overrides it |
+| `model` | a model name | `gpt-6.1-sol`, or `claude-opus-5-5` with `anthropic` | the model of new sessions; `--model` overrides it |
+| `reasoning_effort` | `low`, `medium`, `high`, `xhigh`, `max` | `high` | the effort of new sessions; `--effort` overrides it |
 | `service_tier` | a tier name or `null` | none | `openai-responses` only: explicit processing tier; unset omits it |
 | `api_base` | a URL | the provider's own | final API URL (no redirects); OpenAI URLs include `/v1` |
 | `api_key_env` | a variable name | the provider's own, at its own address | which key signs requests (see below) |
@@ -56,7 +55,7 @@ two connections may use the same model ID without sharing their settings.
 
 **Model list** under an open connection keeps the connection's own model list: the models to offer (what the
 last connection check found, plus names typed into **Add model ID**). The list is stored beside
-the profile's `name` and `config` in `config.json` (a `models` key), and the terminal's `/model` then offers exactly that list without asking
+the profile's `name` and `config` in `config.json` (a `models` key), , and a headless run then offers exactly that list without asking
 the service. Removing the key makes pickers ask the service again; the connection check and
 `freehand models --sync` always ask the service live.
 
@@ -154,8 +153,8 @@ three attempts so the missing server can be fixed. A configured `retry_budget_s`
 300-second default, remains an additional cap on waits; it is not a wall-clock deadline. Existing sessions keep
 their saved configuration; Settings → Endpoint & gateway sets defaults for new conversations.
 
-WebSocket failures can fall back to HTTPS; the interface announces the switch. The terminal
-shows retry counts, waits and diagnostics. Failed streamed
+WebSocket failures can fall back to HTTPS; a run announces the switch and shows retry counts, waits and
+diagnostics. Failed streamed
 blocks are removed together before a new attempt; completed tool results stay. Final errors keep the provider's
 details. Retrying resends the last user message after rewinding only the conversation; files stay.
 
@@ -201,7 +200,7 @@ When disabled, neither the extra prompt nor new reminders are added; earlier con
 ### Optional next-question suggestions
 
 Next-question suggestions are off by default.
-The setting is `"next_question": true` in the user or session `config.json`. It has no effect on headless or terminal
+The setting is `"next_question": true` in the user or session `config.json`. It has no effect on headless
 agent runs.
 
 After a successful reply, an open conversation with an empty composer may request one short suggestion from its
@@ -331,25 +330,9 @@ See [Trust and permissions](usage.md#trust-and-permissions).
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
-| `theme` | `dark`, `light`, `auto` | asked of the terminal | written by `/theme`; `auto` asks the terminal at every start |
-| `editor_mode` | `emacs`, `vim` | `emacs` | the input's keys; written by `/vim` |
-| `mouse` | `true`, `false` | `true` | `false` leaves selection and scrolling to the terminal; written by `/mouse` |
-| `show_thinking` | `titles`, `full`, `off` | `titles` | terminal only (`/thinking`) |
-| `context_bar` | `line`, `wide`, `block` | `wide` | the shape of the context bar in the footer |
+| `session_titles` | `auto`, `off` | `auto` | `auto` names a session after its first exchange, with one small call to its model (low effort, not counted in its cost); `off` keeps the first line of your first message. A name you give is never replaced |
 | `notify` | `bell`, `system`, `off` | `bell` | what happens when a turn longer than 30 seconds ends |
 | `session_titles` | `auto`, `off` | `auto` | `auto` names a session after its first exchange, with one small call to its model (low effort, not counted in its cost); `off` keeps the first line of your first message. A name you give is never replaced |
-| `status_line` | `{"command": "...", "timeout_s": 5, "refresh_s": 30}` | none | user-only shell command whose first stdout line is shown above the footer (ANSI colors kept, clipped to terminal width); runs in the background at session start, after each turn, on `/model` and `/effort`, and every `refresh_s` seconds while idle. `footer_command` is accepted as an alias |
-
-Set `refresh_s` to a positive number to refresh periodically while idle (minimum 1 second). Omit it or set it to
-zero to refresh only on events.
-
-The command receives a JSON object on stdin: `session`, `cwd`, `model`, `provider`, `effort`,
-`last_context_tokens`, `context_window`, `input_tokens`, `output_tokens`, `cost_usd`, `elapsed_s` and
-`status` (the session's turn status). It is close to the status-line input of Claude Code and Copilot CLI,
-so their status-line commands work with a small adapter. A non-zero exit, a timeout or empty output shows
-nothing and never fails a turn. Like `hooks`, it is read from your own `config.json` only, never from a
-repository, and the model never sees its output. The boolean `status_line` of a session's own `config.json`
-(the note the model sees after every turn) is a different setting and is left unchanged.
 
 ## A session's own `config.json`
 
@@ -360,7 +343,7 @@ created. Its keys, with one line each, are under `_doc` in `DEFAULT_CONFIG`
 one session only.
 
 `max_turns` limits agent loop iterations per run or user message, not across the whole session. Headless sessions
-(default `1000`) get a fresh budget on each resume; interactive sessions default to `null` (no cap). Session turn
+(default `1000`) get a fresh budget on each resume. Session turn
 numbers and usage totals remain cumulative. `max_cost_usd` still limits the total cost of the session.
 
 ## Environment variables
@@ -369,7 +352,6 @@ numbers and usage totals remain cumulative. `max_cost_usd` still limits the tota
 |---|---|
 | `FREEHAND_HOME` | where all of the above lives, instead of `~/.freehand` |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY` | API keys; any other name can be set with `api_key_env` |
-| `VISUAL`, `EDITOR` | the editor `/context` and Ctrl-G open |
 | `FREEHAND_INSTALL_SPEC` | for `install.sh`: what to install instead of the GitHub source, such as a local checkout |
 
 An entry of `mcp_servers` is `{"command": "...", "args": [...], "env": {...}}` for a server started as a process,

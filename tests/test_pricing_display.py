@@ -86,7 +86,7 @@ def test_an_interrupted_reasoning_step_keeps_its_title():
     buf = io.StringIO()
     r = ui.Renderer(Console(file=buf, force_terminal=False, width=120))
     r("stream", {"event": "response.reasoning_summary_text.delta", "data": {"delta": "**Checking the server**"}})
-    r.interrupted()
+    r.settle(finished=False)                                 # what a headless run does on Ctrl-C
     assert "◇ Checking the server" in buf.getvalue()
 
 

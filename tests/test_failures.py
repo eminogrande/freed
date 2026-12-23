@@ -119,11 +119,13 @@ def test_headless_errors_go_to_stderr_and_json_still_ends_with_a_result(tmp_path
     assert out.out == "" and "did not accept the API key (HTTP 401): bad key. Check" in out.err
 
 
-def test_a_reply_cut_off_and_retried_is_on_the_screen_once(tmp_path):
-    # The first stream breaks after part of the reply; the second brings the whole reply. The full screen takes
-    # the first part back, so the person reads the reply once.
+def test_a_reply_cut_off_and_retried_is_said_once_and_the_whole_reply_follows(tmp_path):
+    # The first stream breaks after part of the reply; the second brings the whole reply. What was printed stays
+    # (a terminal cannot take it back), one line says why the reply starts again, and the whole reply follows.
+    import io
+
     from rich.console import Console
-    from freehand import tui, ui
+    from freehand import ui
     hits = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -140,11 +142,9 @@ def test_a_reply_cut_off_and_retried_is_on_the_screen_once(tmp_path):
             send_sse(self, events[:-2] if len(hits) == 1 else events)
 
     server, url = serve(Handler)
-    log = tui.ScreenLog()
-    console = Console(file=log, force_terminal=True, width=80, highlight=False)
-    logc = tui.LogConsole(console, log)
-    renderer = ui.Renderer(console, live=True, draw_spinner=False)
-    renderer.logc = logc
+    out = io.StringIO()
+    console = Console(file=out, force_terminal=False, width=80, highlight=False)
+    renderer = ui.Renderer(console, draw_spinner=False)
     try:
         h = make_session(tmp_path, url)
         mod = load_runtime(h)
@@ -156,9 +156,9 @@ def test_a_reply_cut_off_and_retried_is_on_the_screen_once(tmp_path):
     finally:
         server.shutdown()
         server.server_close()
-    shown = "\n".join(log.lines)
-    assert len(hits) == 2 and shown.count("Hello there") == 1
-    assert renderer.retrying is None
+    shown = out.getvalue()
+    assert len(hits) == 2 and shown.count("Hello there") == 2
+    assert "The reply was cut off; it starts again below." in shown
 
 
 def test_a_message_that_ends_with_a_link_gets_no_full_stop_after_it(tmp_path):

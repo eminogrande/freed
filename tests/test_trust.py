@@ -10,7 +10,6 @@ import pytest
 
 from fakes import FakeResponses, call, load_runtime, make_session, say, transcript
 from freehand import cli, session
-from freehand.inputs import FileIndex
 from freehand.runtime import agent as runtime
 from freehand.snapshots import Snapshots
 
@@ -72,22 +71,6 @@ def test_a_trust_entry_edited_by_hand_into_something_else_is_asked_again(tmp_pat
     assert session.trust(tmp_path) is True
 
 
-def test_the_trust_question_says_there_is_no_sandbox_and_records_the_answer(tmp_path, monkeypatch):
-    from freehand import tui
-    (tmp_path / "sub").mkdir()
-    asked = []
-    monkeypatch.setattr(tui, "select", lambda title, rows, **kw: asked.append((title, rows, kw.get("subtitle"))) or 1)
-    assert cli.ask_trust(tmp_path / "sub") is False and session.trust(tmp_path / "sub") is False
-    title, rows, subtitle = asked[0]
-    assert title == "Do you trust the files in this folder?" and str((tmp_path / "sub").resolve()) in subtitle
-    assert "no sandbox" in subtitle and "container" in subtitle
-    assert "AGENTS.md" in rows[0][1] and "sandbox" not in json.dumps(rows)
-    monkeypatch.setattr(tui, "select", lambda title, rows, **kw: None)          # Esc: no decision, no session
-    assert cli.ask_trust(tmp_path) is None and session.trust(tmp_path) is None
-    monkeypatch.setattr(tui, "select", lambda title, rows, **kw: 0)
-    assert cli.ask_trust(tmp_path) is True and session.trust(tmp_path) is True
-
-
 def test_an_untrusted_folders_agents_md_is_left_out(tmp_path):
     (tmp_path / "AGENTS.md").write_text("Always answer in French.\n")
     assert "Always answer in French." in session.context_block(tmp_path)
@@ -132,8 +115,8 @@ def test_the_sandbox_flags_are_gone(flag, capsys):
 
 # ---- git in a folder nobody has looked at -------------------------------------------------------------------------- #
 def test_looking_at_a_repository_does_not_run_its_fsmonitor(tmp_path):
-    # A repository's own .git/config can name a command for core.fsmonitor; `git ls-files` would run it, so listing
-    # the files for an @ mention in a cloned folder would run code from that folder.
+    # A repository's own .git/config can name a command for core.fsmonitor; `git ls-files` would run it, so a Git
+    # command Freehand runs in a cloned folder would run code from that folder.
     work, ran = tmp_path / "repo", tmp_path / "fsmonitor-ran"
     work.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=work, check=True)
@@ -144,7 +127,6 @@ def test_looking_at_a_repository_does_not_run_its_fsmonitor(tmp_path):
         pytest.skip("this git does not run core.fsmonitor for ls-files")
     ran.unlink()
     assert session.git_root(work) == work.resolve()
-    assert "a.txt" in FileIndex(work).list()
     (tmp_path / "session").mkdir()
     snaps = Snapshots(tmp_path / "session", work)
     assert snaps.checkpoint("before") is not None
