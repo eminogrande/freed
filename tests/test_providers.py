@@ -758,8 +758,8 @@ def test_cancel_cuts_urllib_and_anthropic_during_ttft_before_headers_arrive(tmp_
         srv.server_close()
 
 
-def test_cancel_cuts_websocket_during_handshake(tmp_path, monkeypatch):
-    """Cancel while a WebSocket upgrade handshake is stalling must raise Cancelled immediately without _ws_off."""
+def test_cancel_cuts_a_request_whose_answer_never_comes(tmp_path, monkeypatch):
+    """Cancel while the service has taken the request and answers nothing must raise Cancelled at once."""
     import socket as _socket
     import threading
     import time
@@ -788,25 +788,23 @@ def test_cancel_cuts_websocket_during_handshake(tmp_path, monkeypatch):
         d.mkdir()
         (d / "config.json").write_text(json.dumps({
             "model": "gpt-6-astra", "provider": "openai-responses", "api_base": f"http://127.0.0.1:{port}/v1",
-            "auth": "api_key", "workdir": str(tmp_path), "mid_turn_steering": "on",
+            "auth": "api_key", "workdir": str(tmp_path),
         }))
         (d / "prompt.md").write_text("You are a test agent.\n")
         mod = load_runtime(d)
         ag = mod.Agent(d)
-        ag.steerable = True
         ag.start()
 
         def cancel_soon():
-            assert arrived.wait(5), "ws handshake never reached server"
+            assert arrived.wait(5), "the request never reached the service"
             ag.cancel()
 
         t = threading.Thread(target=cancel_soon, daemon=True)
         t.start()
         t0 = time.monotonic()
         with pytest.raises(mod.Cancelled):
-            ag.submit("hello ws")
+            ag.submit("hello")
         assert time.monotonic() - t0 < 2.0
-        assert ag._ws_off is False
         t.join(2)
     finally:
         release.set()

@@ -41,7 +41,7 @@ body:
     id: model
     attributes:
       label: Provider and model
-      placeholder: openai-responses (ChatGPT sign-in), gpt-6-astra
+      placeholder: openai-responses (API key), gpt-6-astra
   - type: textarea
     id: logs
     attributes:

@@ -78,7 +78,7 @@ pip install freehand-ai
 ### 终端
 
 ```bash
-freehand login            # 用 ChatGPT（Plus 或 Pro）登录；或使用 API key：freehand login openai | anthropic
+freehand login openai     # 保存 API key：freehand login openai | anthropic
 cd your/project
 freehand                  # 在当前目录开启交互会话
 freehand -c               # 继续这里的上一次会话
@@ -180,7 +180,7 @@ Harness 以及同样只用 bash 的 mini-swe-agent。在同一批机器、同一
 
 | 服务商 | 登录方式 |
 |---|---|
-| OpenAI（默认） | `freehand login` 使用 ChatGPT Plus 或 Pro 订阅，或 `freehand login openai` 使用 API key |
+| OpenAI（默认） | `freehand login openai`，使用 API key |
 | Anthropic | `freehand login anthropic`，然后 `freehand --provider anthropic` |
 | 任意兼容 OpenAI Chat Completions 的接口 | `freehand --provider openai-chat --api-base <url> --api-key-env <VAR>` |
 | LiteLLM 等网关，用一个 key 访问 GPT、Claude 和 Gemini | [docs/gateway.md](docs/gateway.md) |

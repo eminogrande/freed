@@ -5,8 +5,6 @@ on sending SSE comments or ping events for hours. Each one used to reset the tim
 was retried and the session waited until the person stopped it."""
 from __future__ import annotations
 
-import base64
-import hashlib
 import io
 import json
 import threading
@@ -16,7 +14,6 @@ from types import SimpleNamespace
 import pytest
 
 from fake_providers import FakeAnthropic, FakeChat, text
-from fake_ws import GUID, FakeResponsesWS, _frame, _read_frame
 from fakes import FakeResponses, load_runtime, make_session, say, transcript
 from freehand.runtime import providers
 
@@ -121,39 +118,6 @@ def test_a_stream_of_only_keepalives_times_out_and_is_retried(tmp_path, monkeypa
     assert stall.calls == 2
     assert "done" in json.dumps(transcript(h)) and "half a " not in json.dumps(transcript(h))
     assert "stream retry 1" in capsys.readouterr().err
-
-
-def test_a_websocket_that_only_pings_times_out_and_is_retried(tmp_path):
-    srv = FakeResponsesWS([[say("done")]])
-    handler = srv.httpd.RequestHandlerClass
-    scripted = handler.do_GET
-    stall = Stall()
-
-    def do_GET(self):
-        stall.calls += 1
-        if stall.calls > 1:
-            return scripted(self)
-        accept = base64.b64encode(hashlib.sha1((self.headers["Sec-WebSocket-Key"] + GUID).encode()).digest())
-        self.send_response(101)
-        self.send_header("Upgrade", "websocket")
-        self.send_header("Connection", "Upgrade")
-        self.send_header("Sec-WebSocket-Accept", accept.decode())
-        self.end_headers()
-        _read_frame(self.rfile)                                   # the response.create
-        self.wfile.write(_frame({"type": "response.created", "response": {"id": "resp0"}}))
-        stall.beat(self, b"\x89\x00")                             # a ping frame without a payload
-
-    handler.do_GET = do_GET
-    try:
-        h = make_session(tmp_path, srv.url, mid_turn_steering=True, stream_idle_timeout_ms=300)
-        agent = quick(load_runtime(h)).Agent(h)
-        agent.start()
-        agent.steerable = True
-        assert agent.submit("hi") == ("replied", "done")
-        assert stall.client_gave_up(), "the client answered pings until the server stopped sending them"
-    finally:
-        srv.close()
-    assert stall.calls == 2 and len(srv.creates) == 1 and not srv.http
 
 
 def test_a_slow_reply_between_keepalives_is_not_cut(tmp_path, monkeypatch):

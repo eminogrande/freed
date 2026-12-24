@@ -39,5 +39,5 @@ case ":$caller_path:" in
             echo "  uv tool update-shell   # then open a new terminal: $bin_dir is not on PATH yet"
         fi ;;
 esac
-echo "  freehand login      # Continue with ChatGPT (or an API key: freehand login openai | anthropic)"
+echo "  freehand login openai | anthropic   # save an API key (it is asked for, never an argument)"
 echo "  cd your/project && freehand"

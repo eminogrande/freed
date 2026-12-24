@@ -84,7 +84,7 @@ tienes uv, el equivalente es `uv tool install --python 3.12 git+https://github.c
 ### Terminal
 
 ```bash
-freehand login            # Continue with ChatGPT (Plus or Pro); or an API key: freehand login openai | anthropic
+freehand login openai     # guarda una clave de API: freehand login openai | anthropic
 cd your/project
 freehand                  # interactive session in this directory
 freehand -c               # continue the last session here
@@ -197,7 +197,7 @@ Los demás sistemas de referencia, los estudios de ablación y el análisis est�
 
 | Proveedor | Cómo iniciar sesión |
 |---|---|
-| OpenAI (predeterminado) | `freehand login`, con un plan ChatGPT Plus o Pro, o `freehand login openai` con una clave de API |
+| OpenAI (predeterminado) | `freehand login openai` con una clave de API |
 | Anthropic | `freehand login anthropic` y después `freehand --provider anthropic` |
 | Cualquier API de Chat Completions compatible con OpenAI | `freehand --provider openai-chat --api-base <url> --api-key-env <VAR>` |
 | Una puerta de enlace como LiteLLM, para usar GPT, Claude y Gemini con una sola clave | [docs/gateway.md](docs/gateway.md) |

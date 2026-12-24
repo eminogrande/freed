@@ -1,4 +1,4 @@
-"""Streaming, prompt caching, plan-usage errors and credentials, against fake servers."""
+"""Streaming, prompt caching, non-retryable service errors and API-key credentials, against fake servers."""
 from __future__ import annotations
 
 import io
@@ -8,11 +8,9 @@ from http.server import BaseHTTPRequestHandler
 
 import pytest
 
-import fake_ws
 import fakes
 from freehand.runtime import providers
-from fakes import (FakeAuth, FakeResponses, call, say, load_runtime, make_session, meta, send_json, send_sse,
-                   signed_in_store, stream_events)
+from fakes import FakeResponses, call, say, load_runtime, make_session, meta, send_json, send_sse, stream_events
 from test_runtime import serve
 
 
@@ -35,27 +33,23 @@ def test_requests_stream_and_share_one_prompt_cache_key(tmp_path):
     assert affinity == {str(uuid.UUID(meta(h)["session_id"]))}
 
 
-@pytest.mark.parametrize("websocket", [False, True])
-def test_replayed_done_executes_the_tool_once(tmp_path, monkeypatch, websocket):
+def test_replayed_done_executes_the_tool_once(tmp_path, monkeypatch):
     def replay(response):
         for event in stream_events(response):
             yield event
             if event["type"] == "response.output_item.done" and event["item"]["type"] == "function_call":
                 yield event
 
-    monkeypatch.setattr(fake_ws if websocket else fakes, "stream_events", replay)
-    server = fake_ws.FakeResponsesWS if websocket else FakeResponses
-    srv = server([[call("bash", 1, command="echo ran >> runs")], [say("ok")]])
+    monkeypatch.setattr(fakes, "stream_events", replay)
+    srv = FakeResponses([[call("bash", 1, command="echo ran >> runs")], [say("ok")]])
     try:
-        h = make_session(tmp_path, srv.url, mid_turn_steering=websocket)
+        h = make_session(tmp_path, srv.url)
         agent = load_runtime(h).Agent(h)
         agent.start()
-        agent.steerable = websocket
         assert agent.submit("go") == ("replied", "ok")
     finally:
         srv.close()
-    requests = srv.creates if websocket else srv.requests
-    results = [it for it in requests[1]["input"] if it.get("type") == "function_call_output"]
+    results = [it for it in srv.requests[1]["input"] if it.get("type") == "function_call_output"]
     assert len(results) == 1
     assert (tmp_path / "work" / "runs").read_text().splitlines() == ["ran"]
 
@@ -81,7 +75,7 @@ def test_stream_off_and_cache_key_off_send_plain_requests(tmp_path):
     assert "session_id" not in {k.lower() for k in srv.headers[0]}
 
 
-def test_usage_limit_stops_without_retrying(tmp_path):
+def test_usage_limit_is_not_retried(tmp_path):
     hits = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -103,7 +97,7 @@ def test_usage_limit_stops_without_retrying(tmp_path):
         server.server_close()
     assert len(hits) == 1
     m = meta(h)
-    assert m["status"] == "stopped_usage_limit" and "chatgpt.com/settings/usage" in m["finish_summary"]
+    assert m["status"] == "error" and "usage limit" in m["finish_summary"]
 
 
 @pytest.mark.parametrize("code, retried", [("subscription_sharing_usage_unavailable", True),
@@ -136,7 +130,7 @@ def test_failure_inside_the_stream(tmp_path, code, retried):
     if retried:
         assert rc == 0 and len(hits) == 2 and meta(h)["status"] == "done"
     else:
-        assert rc == 1 and len(hits) == 1 and meta(h)["status"] == "stopped_usage_limit"
+        assert rc == 1 and len(hits) == 1 and meta(h)["status"] == "error"
 
 
 def test_a_stream_that_ends_early_is_retried(tmp_path):
@@ -164,24 +158,7 @@ def test_a_stream_that_ends_early_is_retried(tmp_path):
     assert len(hits) == 2 and meta(h)["model_calls"] == 1
 
 
-def test_chatgpt_sign_in_forces_streaming_and_drops_rejected_fields(tmp_path, isolated_home, monkeypatch):
-    signed_in_store(isolated_home, access="plan-token")
-    monkeypatch.setenv("OPENAI_API_KEY", "should-not-be-used")
-    srv = FakeResponses([[say("ok")]])
-    try:
-        # auth "chatgpt": in "auto" only OpenAI's own address gets the sign-in, and this fake is not it
-        h = make_session(tmp_path, srv.url, auth="chatgpt", api_key_env="OPENAI_API_KEY", stream=False,
-                         max_output_tokens=500)
-        assert load_runtime(h).Agent(h).run() == 0
-    finally:
-        srv.close()
-    req = srv.requests[0]
-    assert srv.headers[0]["Authorization"] == "Bearer plan-token"
-    assert req["stream"] is True and req["store"] is False and "max_output_tokens" not in req
-    assert meta(h)["auth"] == "chatgpt"
-
-
-def test_api_key_is_used_when_auto_finds_no_sign_in(tmp_path, monkeypatch):
+def test_api_key_is_used_in_auto_mode(tmp_path, monkeypatch):
     monkeypatch.setenv("FREEHAND_TEST_KEY", "key-1")
     srv = FakeResponses([[say("ok")]])
     try:
@@ -193,50 +170,8 @@ def test_api_key_is_used_when_auto_finds_no_sign_in(tmp_path, monkeypatch):
     assert meta(h)["auth"] == "api_key"
 
 
-def test_401_refreshes_the_sign_in_once_and_retries(tmp_path, isolated_home, monkeypatch):
-    fake_auth = FakeAuth()
-    monkeypatch.setenv("FREEHAND_AUTH_BASE", fake_auth.url)
-    signed_in_store(isolated_home, access="stale-token")
-    seen = []
-
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
-
-        def do_POST(self):
-            self.rfile.read(int(self.headers["Content-Length"]))
-            seen.append(self.headers["Authorization"])
-            if self.headers["Authorization"] == "Bearer stale-token":
-                send_json(self, 401, {"detail": "token revoked"})
-            else:
-                send_sse(self, stream_events(finish_response()))
-
-    server, url = serve(Handler)
-    try:
-        h = make_session(tmp_path, url, auth="chatgpt")
-        assert load_runtime(h).Agent(h).run() == 0
-    finally:
-        server.shutdown()
-        server.server_close()
-        fake_auth.close()
-    assert seen == ["Bearer stale-token", "Bearer access-1"]
-    assert fake_auth.forms[0]["grant_type"] == "refresh_token"
-
-
-def test_signed_out_run_stops_with_a_login_hint(tmp_path, isolated_home):
-    srv = FakeResponses([[say("ok")]])
-    try:
-        h = make_session(tmp_path, srv.url, auth="chatgpt")
-        assert load_runtime(h).Agent(h).run() == 1
-    finally:
-        srv.close()
-    assert not srv.requests
-    m = meta(h)
-    assert m["status"] == "error" and "run `freehand login`" in m["finish_summary"]
-
-
 def test_a_stream_without_content_type_is_read_as_a_stream(tmp_path):
-    """Seen live on the ChatGPT sign-in route (2026-10-11): 200, no Content-Type header, an SSE body."""
+    """Seen live on an OpenAI route (2026-10-11): 200, no Content-Type header, an SSE body."""
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass

@@ -50,14 +50,6 @@ docker run --rm -it -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_AP
 
 Use `-e ANTHROPIC_API_KEY` and `--provider anthropic` for Claude, or the variable your gateway uses.
 
-**With ChatGPT:** the sign-in returns to a port on 127.0.0.1, which the browser on your machine cannot reach inside a
-container. Sign in on your machine into a Freehand home kept only for the container, and mount that:
-
-```bash
-FREEHAND_HOME=~/.freehand-container freehand login
-docker run --rm -it -v "$PWD":/work -v ~/.freehand-container:/freehand-home freehand
-```
-
 Keep that folder for the container only: do not point an ordinary `freehand` session on your machine at it, since
 the container can write to its settings (hooks among them).
 

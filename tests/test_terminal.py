@@ -306,11 +306,11 @@ def test_pickers_keep_their_labels_whole_and_wrap_what_they_ask_about():
         chosen = [st for st, t in frags if "don't ask again" in t]
         assert chosen == ["class:suggest.selected class:band"]                        # in the accent, on a band
         assert (" ❯ " in text) and text.rstrip().endswith("esc cancel")
-    stacked = plain(tui.picker_body("Set up", [("Continue with ChatGPT", "your Plus or Pro plan; opens the browser"),
-                                               ("Paste an OpenAI API key", "kept in auth.json, never shown")],
+    stacked = plain(tui.picker_body("Set up", [("Paste an OpenAI API key", "kept in auth.json, never shown"),
+                                               ("Paste an Anthropic API key", "use Claude models")],
                                     [0, 1], 0, 50)).split("\n")
-    assert stacked[2].rstrip() == " ❯ Continue with ChatGPT"
-    assert stacked[3].strip() == "your Plus or Pro plan; opens the browser"
+    assert stacked[2].rstrip() == " ❯ Paste an OpenAI API key"
+    assert stacked[3].strip() == "kept in auth.json, never shown"
     many = [(f"model-{i}", "current" if i == 3 else "") for i in range(30)]
     listing = plain(tui.picker_body("Model", many, list(range(30)), 20, 60)).split("\n")
     assert sum(1 for line in listing if "model-" in line) == tui.PICKER_ROWS and "   21 of 30" in listing
@@ -364,7 +364,7 @@ def test_a_first_start_without_credentials_offers_the_ways_to_sign_in_and_takes_
     first = session.create(work, interactive=True)
     drv = Session(first, work)
     drv.asked("Set up Freehand")
-    drv.send("\x1b[B\x1b[B\r")                                    # Paste an Anthropic API key
+    drv.send("\x1b[B\r")                                          # Paste an Anthropic API key
     drv.asked("Anthropic API key")
     drv.send("sk-ant-never-shown\r")
     drv.back()
@@ -496,31 +496,6 @@ def test_a_first_start_can_pick_vertex_ai_and_only_its_project_is_asked_for(tmp_
     drv.quit()
 
 
-def test_the_chatgpt_link_stands_alone_on_its_lines_and_ssh_says_how_to_come_back(tmp_path, monkeypatch):
-    # Copied off the screen, a link with the thread's indent in every wrapped line does not open.
-    url = "https://auth.example/authorize?" + "&".join(f"p{i}=value{i}" for i in range(30))
-
-    def fake_login(store, notify, open_browser=None, **kw):
-        notify(f"Continue with ChatGPT in your browser. If it does not open, visit:\n{url}")
-        assert open_browser is not None and open_browser(url) is None      # no browser on the remote machine
-        raise auth.AuthError("stopped by the test")
-    monkeypatch.setattr(auth, "login", fake_login)
-    monkeypatch.setattr(ui.tui, "copy_to_clipboard", lambda text, output: copied.append(text))
-    monkeypatch.setenv("SSH_CONNECTION", "10.0.0.2 50000 10.0.0.3 22")
-    copied = []
-    drv = Session(session.create(tmp_path, interactive=True), tmp_path)
-    drv.asked("Set up Freehand")
-    drv.send("\r")                                                # Continue with ChatGPT
-    said(drv, "Sign-in failed")
-    lines = drv.out.splitlines()
-    first = next(i for i, ln in enumerate(lines) if ln.startswith("https://auth.example"))
-    joined = "".join(lines[first:first + 5])
-    assert url in joined                                           # the wrapped pieces join back into the link
-    assert copied == [url] and "ssh -L 1455:127.0.0.1:1455" in " ".join(drv.out.split())
-    drv.send("\x1b")
-    drv.quit()
-
-
 def test_login_lists_the_ways_and_esc_leaves_everything_as_it_was(tmp_path, isolated_home, monkeypatch):
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
     drv = Session(session.create(tmp_path, interactive=True), tmp_path)
@@ -530,14 +505,14 @@ def test_login_lists_the_ways_and_esc_leaves_everything_as_it_was(tmp_path, isol
     said(drv, "Nothing to sign requests with yet: /login brings the choices back.")
     drv.send("/login\r")
     drv.asked("Set up Freehand")
-    drv.send("\x1b[B\x1b[B\x1b[B\r")                              # another service: a gateway or a local server
+    drv.send("\x1b[B\x1b[B\r")                                    # another service: a gateway or a local server
     drv.asked("Which service?")
     drv.send("gateway\r")
     drv.back()
     said(drv, "docs/gateway.md")
     drv.send("/login\r")
     drv.asked("Set up Freehand")
-    drv.send("\x1b[B\r")                                          # an OpenAI key, then no key after all
+    drv.send("\r")                                                # an OpenAI key, then no key after all
     drv.asked("OpenAI API key")
     drv.send("\x1b")
     drv.back()
@@ -552,8 +527,8 @@ def test_a_second_key_asks_before_it_changes_the_provider_of_new_sessions(tmp_pa
     drv = Session(session.create(tmp_path, interactive=True), tmp_path)
     drv.back()                                                    # there is a key: no question at the start
     drv.send("/login\r")
-    drv.asked("Sign in")
-    drv.send("\x1b[B\x1b[B\r")
+    drv.asked("Add a credential")
+    drv.send("\x1b[B\r")
     drv.asked("Anthropic API key")
     drv.send("sk-ant-second\r")
     drv.asked("Use Anthropic for new sessions?")
@@ -582,7 +557,7 @@ def test_logout_removes_the_one_credential_or_asks_which(tmp_path, monkeypatch):
     said(drv, "This session has nothing to sign requests with now: /login.")
     assert store.api_keys() == {}
     drv.send("/logout\r")
-    said(drv, "Nothing to remove: no ChatGPT sign-in and no saved API key.")
+    said(drv, "Nothing to remove: no saved API key.")
     drv.back()
     drv.quit()
     assert "sk-openai" not in drv.out and "sk-ant" not in drv.out

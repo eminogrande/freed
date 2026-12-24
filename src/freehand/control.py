@@ -304,7 +304,6 @@ class Controller:
         self.agent = Agent(session_dir)
         self.agent.log_to_stderr = False
         self.agent.observer = self.observe
-        self.agent.steerable = True                # someone types here: a message can steer a running response
         hooks.attach(self.agent, session_dir, cwd)
         resumed = bool(self.agent.start())
         self.fresh = not resumed or not self.agent.items
@@ -325,7 +324,6 @@ class Controller:
         self._last_snap: threading.Event | None = None    # latest background snapshot, awaited by undo/rewind/branch
         self.retry: dict[str, Any] | None = None
         self.doing: dict[str, Any] | None = None          # what a working turn is at now, for Activity to show
-        self.transport_notice: dict[str, Any] | None = None
         self.seq = 0
         self.buffer: deque[dict[str, Any]] = deque(maxlen=500)   # recent events for SSE Last-Event-ID replay
         self.titling = False
@@ -364,14 +362,9 @@ class Controller:
             kind = event.get("type")
             if kind == "retry":
                 self.retry = dict(event)
-            elif kind in ("model_call", "text", "reasoning", "tool_start", "retry_end", "turn_end",
-                          "transport_fallback"):
+            elif kind in ("model_call", "text", "reasoning", "tool_start", "retry_end", "turn_end"):
                 self.retry = None
             self.doing = doing(event, self.doing)
-            if kind == "transport_fallback":
-                self.transport_notice = dict(event)
-            elif kind in ("model_call", "turn_end"):
-                self.transport_notice = None
             if kind == "text":                        # with its number, for a page that opens between two of them
                 self._said += event["delta"]
             elif kind == "turn_end":
@@ -438,7 +431,7 @@ class Controller:
             queued, waiting = list(self.queued), list(self.waiting)
         return {"id": self.dir.name, "title": info.get("title") or "", "cwd": str(self.cwd), "busy": self.busy,
                 "project": session.project_path(info), "stopping": self.stopping,
-                "retry": self.retry, "transport_notice": self.transport_notice,
+                "retry": self.retry,
                 "elsewhere": bool(self.elsewhere and not self.busy),
                 "pinned": bool(info.get("pinned")), "archived": bool(info.get("archived")),
                 "image_max_bytes": attachments.budget(cfg),
@@ -454,7 +447,7 @@ class Controller:
                 "context_share": ui.context_share(self.agent), "cost": ui.cost_text(self.agent, long=False),
                 "model_calls": m.get("model_calls", 0),
                 "since": self.asked_at if self.busy else self.elsewhere_since if self.elsewhere else None,
-                "steer": bool(hasattr(self.agent.provider, "steerable") and self.agent.provider.steerable(self.agent)),
+                "steer": False,                        # a steer waits for the next model call
                 "commands": m.get("bash_calls", 0), "items": len(self.agent.items),
                 "undo_off": self.snaps.disabled, "queued": queued,
                 "queued_messages": waiting, "pending": dict(self.pending)}
@@ -609,9 +602,6 @@ class Controller:
         elif kind == "retry":
             self._said = ""                               # the call streams the whole reply again
             self.emit({"type": "retry", **data})
-        elif kind == "transport_fallback":
-            self._said = ""
-            self.emit({"type": kind, **data})
 
     def follow_output(self) -> None:
         """While a command runs, pass on what it prints. The runtime writes a command's output to a file of its own

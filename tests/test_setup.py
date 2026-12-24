@@ -303,24 +303,3 @@ def test_the_json_stream_opens_with_the_session_and_closes_with_the_result(tmp_p
     assert first[-1]["type"] == "result" and first[-1]["status"] == "done" and first[-1]["summary"] == "said hi"
     assert second[0]["id"] == first[0]["id"] and second[0]["resumed"] is True
     assert second[-1]["status"] == "replied" and second[-1]["summary"] == "Again."
-
-
-def test_signing_in_over_ssh_says_how_the_browser_gets_back_and_opens_none(monkeypatch, capsys):
-    # The sign-in ends at 127.0.0.1 on the machine Freehand runs on; a browser on another computer cannot reach it.
-    from freehand.runtime import auth
-    seen = {}
-
-    def fake_login(store, **kw):
-        seen.update(kw)
-        raise auth.AuthError("stopped by the test")
-    monkeypatch.setattr(auth, "login", fake_login)
-    monkeypatch.setenv("SSH_CONNECTION", "10.0.0.2 50000 10.0.0.3 22")
-    assert cli.main(["login"]) == 1
-    err = capsys.readouterr().err
-    assert "ssh -L 1455:127.0.0.1:1455" in err
-    opened = []
-    seen["open_browser"]("https://example.invalid/") if seen["open_browser"] else opened.append(1)
-    assert not opened                                    # nothing tries to open a browser on the remote machine
-    monkeypatch.delenv("SSH_CONNECTION")
-    monkeypatch.delenv("SSH_TTY", raising=False)
-    assert cli.remote_sign_in() is None or "container" in cli.remote_sign_in()

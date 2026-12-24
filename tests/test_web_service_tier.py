@@ -102,16 +102,16 @@ def test_unknown_saved_tier_and_failed_save_preserve_draft(client, chrome_page):
     assert not chrome_page.eval(f"document.querySelector({json.dumps(TIER)}).disabled")
 
 
-def test_chatgpt_hint_and_mobile_layout(client, chrome_page):
+def test_tier_hint_and_mobile_layout(client, chrome_page):
     start(chrome_page, client, wb.create(client))
     open_models(chrome_page)
-    choose(chrome_page, "Authentication", "chatgpt")
+    choose(chrome_page, "Authentication", "api_key")
     choose(chrome_page, "Processing tier", "priority")
     save(chrome_page)
     loaded(chrome_page)
-    assert session.read_settings()["auth"] == "chatgpt" and selected(chrome_page) == "priority"
+    assert session.read_settings()["auth"] == "api_key" and selected(chrome_page) == "priority"
     hint = chrome_page.eval(f"document.querySelector({json.dumps(TIER)}).closest('.card').textContent")
-    assert "ChatGPT plan support is not confirmed" in hint and "new conversations only" in hint
+    assert "Priority/Fast can cost more" in hint and "new conversations only" in hint
     chrome_page.set_viewport(390, 844)
     assert chrome_page.eval("document.querySelector('.settings-page').scrollWidth "
                             "<= document.querySelector('.settings-page').clientWidth")

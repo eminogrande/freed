@@ -1,6 +1,7 @@
 """Real headless Chromium E2E + state-machine fuzz tests against `freehand web` + scripted FakeResponses.
 
-Zero external dependencies: drives Chromium via Chrome DevTools Protocol using our own stdlib wsclient.py.
+Zero external dependencies: drives Chromium via Chrome DevTools Protocol using the stdlib WebSocket
+client in tests/wsclient.py.
 """
 from __future__ import annotations
 
@@ -25,7 +26,8 @@ import pytest
 from browser_ui import review_screenshots
 from fakes import FakeResponses, call, say
 from freehand import server, session
-from freehand.runtime import providers, wsclient
+import wsclient
+from freehand.runtime import providers
 
 
 def _find_chrome() -> str | None:
@@ -45,7 +47,7 @@ def _find_chrome() -> str | None:
 
 
 class CDPPage:
-    """Minimal synchronous Chrome DevTools Protocol client over stdlib wsclient.WebSocket."""
+    """Minimal synchronous Chrome DevTools Protocol client over the stdlib wsclient.WebSocket."""
 
     live = set()
 

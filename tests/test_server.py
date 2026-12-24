@@ -543,7 +543,7 @@ def test_a_message_carries_images_and_thinking_comes_back_with_the_history(proje
 def test_settings_are_changed_from_the_page_and_a_saved_key_is_never_sent_back(client):
     status, shown = client.request("/api/settings")
     assert status == 200
-    assert [c["id"] for c in shown["credentials"] if c.get("primary")] == ["chatgpt", "copilot", "openai", "anthropic"]
+    assert [c["id"] for c in shown["credentials"] if c.get("primary")] == ["openai", "anthropic"]
     assert {"deepseek", "openrouter", "gemini"}.issubset({c["id"] for c in shown["credentials"]})
     assert not any(c["present"] for c in shown["credentials"]) and client.request("/api/state")[1]["ready"] is False
 
@@ -574,19 +574,15 @@ def test_the_page_is_told_which_service_new_sessions_use_and_making_one_default_
     from freehand.runtime import auth
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     assert client.request("/api/settings")[1]["current"] == "openai"            # nothing set: OpenAI's own API
-    store = auth.Store()
-    signed_in = {"refresh_token": "r", "plan_usage": {"primary": {}}, "email": "a@b.c"}
-    store.save({"active": "u", "accounts": {"u": signed_in}})
-    store.set_api_key("OPENAI_API_KEY", "sk-openai")
-    store.set_api_key("DEEPSEEK_API_KEY", "sk-deepseek")
+    auth.Store().set_api_key("OPENAI_API_KEY", "sk-openai")
+    auth.Store().set_api_key("DEEPSEEK_API_KEY", "sk-deepseek")
     shown = client.request("/api/settings")[1]
-    assert shown["current"] == "chatgpt"                          # the sign-in signs when both are there
+    assert shown["current"] == "openai"
     assert {c["id"]: c["name"] for c in shown["credentials"]}["gemini"] == "Google Gemini"
-    # the key and the sign-in share one provider: making the key the default must take it from the sign-in
     assert client.request("/api/provider", {"service": "openai"})[1]["current"] == "openai"
     assert client.request("/api/provider", {"service": "deepseek"})[1]["current"] == "deepseek"
     assert session.read_settings()["model"] == "deepseek-v4-pro"
-    assert client.request("/api/provider", {"service": "chatgpt"})[1]["current"] == "chatgpt"
+    assert client.request("/api/provider", {"service": "openai"})[1]["current"] == "openai"
     assert "api_base" not in session.read_settings() and "model" not in session.read_settings()
     session.save_setting("api_base", "http://localhost:9999/v1")
     assert client.request("/api/settings")[1]["current"] is None   # an endpoint of the person's own is no row

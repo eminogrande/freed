@@ -172,21 +172,6 @@ def test_explicit_wait_cap_overrides_network_recovery(runner):
     assert waits == [5] and failed.value.retried_s == 5
 
 
-def test_websocket_exhaustion_switches_transport_once(runner):
-    mod, agent, waits, events, sends, script = runner
-    agent.cfg["stream_max_retries"] = 1
-
-    def broken(agent):
-        agent._last_transport = "http" if getattr(agent, "_ws_off", False) else "websocket"
-        return mod.StreamInterrupted("dropped")
-    script([broken] * 4)
-    with pytest.raises(mod.ModelError):
-        agent.call_model()
-    assert agent._ws_off and len(sends) == 4
-    assert len([e for k, e in events if k == "transport_fallback"]) == 1
-    assert waits == [.2, .2]
-
-
 @pytest.mark.parametrize("error", [ConnectionResetError("stream reset"), ssl.SSLEOFError("stream reset")])
 def test_failure_after_http_headers_uses_stream_retries(runner, error):
     mod, agent, waits, events, sends, script = runner

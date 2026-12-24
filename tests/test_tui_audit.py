@@ -224,8 +224,7 @@ def test_a_failed_request_returns_all_pending_messages_before_the_draft_and_clea
 
 
 def test_small_picker_keeps_the_selected_choice_and_cancel_hint_visible():
-    rows = [("Continue with ChatGPT", "Open a browser and finish signing in"),
-            ("Paste an OpenAI API key", "Kept locally, never shown"),
+    rows = [("Paste an OpenAI API key", "Kept locally, never shown"),
             ("Paste an Anthropic API key", "Use Claude models"),
             ("Another service or gateway", "Configure the URL and credential")]
     for selected in range(len(rows)):

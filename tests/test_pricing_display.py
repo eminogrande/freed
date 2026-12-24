@@ -98,10 +98,8 @@ def test_context_edit_notice_reports_the_size_change():
     assert " ◆ The model edited its own context · 48.2K → ≈10.9K tokens (-77%)" in buf.getvalue()
 
 
-def test_plan_sign_in_cost_is_labelled_as_api_equivalent(tmp_path):
+def test_the_status_line_shows_the_cost_so_far(tmp_path):
     mod = load_runtime(tmp_path / "s")
     agent = mod.Agent(tmp_path / "s")
-    agent.meta.update(input_tokens=1000, cost_usd=0.42, auth="chatgpt")
-    assert "≈$0.42 at API prices" in ui.status_text(agent)
-    agent.meta["auth"] = "api_key"
-    assert "· $0.42" in ui.status_text(agent) and "API prices" not in ui.status_text(agent)
+    agent.meta.update(input_tokens=1000, cost_usd=0.42)
+    assert "· $0.42" in ui.status_text(agent)

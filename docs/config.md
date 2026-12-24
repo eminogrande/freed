@@ -5,7 +5,7 @@ Freehand keeps everything under `~/.freehand/` (or `$FREEHAND_HOME`).
 | Path | Contents |
 |---|---|
 | `config.json` | your settings: the defaults of new sessions, and how the interface looks |
-| `auth.json` | credentials (mode 0600): the ChatGPT sign-in and API keys saved with `freehand login` |
+| `auth.json` | credentials (mode 0600): API keys saved with `freehand login` |
 | `AGENTS.md` | your own instructions, given to the model at the start of every session |
 | `skills/` | your skills (see [Skills](usage.md#skills)) |
 | `sessions/` | one directory per session |
@@ -31,9 +31,8 @@ replaced by defaults and never written over.
 | `service_tier` | a tier name or `null` | none | `openai-responses` only: explicit processing tier; unset omits it |
 | `api_base` | a URL | the provider's own | final API URL (no redirects); OpenAI URLs include `/v1` |
 | `api_key_env` | a variable name | the provider's own, at its own address | which key signs requests (see below) |
-| `auth` | `auto`, `chatgpt`, `api_key`, `none` | `auto` | `auto` uses the ChatGPT sign-in when there is one, else the key |
+| `auth` | `auto`, `api_key`, `google`, `none` | `auto` | `auto` uses the key variable, else `google` signs with Application Default Credentials |
 | `request_extra` | an object | none | `openai-chat` only: extra fields for every request |
-| `mid_turn_steering` | `auto`, `true`, `false` | `auto` | send a message typed while the model works into its running response (Responses WebSocket mode); `auto`: the GPT-6 family at `api.openai.com`, in interactive sessions (see [usage](usage.md#steering-a-running-response)) |
 | `bash_timeout_s` | seconds | `120` | how long a command runs when the model does not say |
 | `cache_keepalive_s` | seconds | `240` | Anthropic cache refresh interval during commands; `0` or `null` disables it |
 | `cache_keepalive_max` | count or `null` | `null` | optional cap on refreshes per command |
@@ -53,14 +52,13 @@ file; a session started with another `--provider` does not take them.
 
 **Settings → Models** manages named connections, each with its own protocol, endpoint, authentication,
 default model, effort and model-specific overrides. **Add connection** starts with a built-in service,
-ChatGPT sign-in, Ollama, LM Studio or a custom compatible endpoint. Give each connection a recognizable name;
+Ollama, LM Studio or a custom compatible endpoint. Give each connection a recognizable name;
 two connections may use the same model ID without sharing their settings.
 
 1. Choose a preset and name the connection. Expand **Connection & authentication** to edit the protocol,
    endpoint, key variable, gateway JSON or extra request parameters. New connections show these fields immediately.
-2. Save a key, refer to an environment variable, sign in with ChatGPT through **Accounts and keys**, or use
-   no authentication for a local OpenAI-compatible server. ChatGPT sign-in requires the official Responses
-   endpoint; Anthropic Messages currently requires an API key.
+2. Save a key, refer to an environment variable, or use no authentication for a local OpenAI-compatible server.
+   Anthropic Messages currently requires an API key.
 3. Save the connection. **Load models** explicitly refreshes **that saved connection's** model list, even when
    another connection is the default. Save connection or credential changes first. Select a model or type its exact ID.
    Discovery is not an inference request and cannot prove that a returned model will accept an inference call.
@@ -95,8 +93,8 @@ connection-wide limits and manual entries are kept; switching models never overw
 parameters for exact model IDs.
 Empty override fields inherit the connection default. An extra-parameters object replaces the connection-level
 object rather than deep-merging it. An empty context window uses the model catalog; an empty output limit uses
-the runtime default. ChatGPT sign-in ignores the output-token request limit. Extra request parameters are Chat
-Completions only, not a generic parameter surface for every protocol.
+the runtime default. Extra request parameters are Chat Completions only, not a generic parameter surface for
+every protocol.
 
 Catalog values are suggestions, not a guarantee of your endpoint's allowance. When the same model ID has
 conflicting catalog entries, the snapshot uses the smallest reported limit; adjust it to match your service.
@@ -160,13 +158,7 @@ Authentication differences (official documentation checked 2026-12-03; no live i
   `auto`, `default`, `flex`, `scale` and `ultrafast`; access and availability vary. With no tier supplied, OpenAI uses
   project defaults, which may themselves enable Fast mode. Its response can report a different actual tier, for
   example `default` after a service-side downgrade. Freehand's local token-cost estimates are not a tier-aware bill.
-- **ChatGPT sign-in:** uses the same public Responses endpoint but draws on ChatGPT plan usage, not API-key billing.
-  The [plan API requirements](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)
-  require `store: false` and `stream: true`, and reject fields such as `max_output_tokens`; Freehand preserves these
-  restrictions. They do not list `service_tier` as unsupported, but do not explicitly confirm `priority` availability
-  or its plan-usage treatment either. **Priority on ChatGPT plans is unconfirmed**, not implied by API-key support.
-  Freehand forwards an explicitly chosen tier with either authentication method and surfaces any service rejection;
-  it never falls back to an API key to obtain a tier. Leave it unspecified if unsure.
+  Freehand forwards an explicitly chosen tier and surfaces any service rejection. Leave it unspecified if unsure.
 - **Compatible Responses services:** support and pricing are defined by that service. Saved tier names not in the
   dropdown are preserved; Freehand does not maintain a model-specific tier allowlist.
 
@@ -175,7 +167,7 @@ Authentication differences (official documentation checked 2026-12-03; no live i
 Requests use exponential backoff starting at 200 ms with ±10% jitter. Server `Retry-After` seconds or HTTP dates
 are respected without shortening a long delay. After HTTP retries, only server advice permits another batch of
 5xx requests. Typed rate limits and interrupted streams use the stream retry count; quota, authentication and
-invalid-request errors stop. An expired ChatGPT access token is refreshed once.
+invalid-request errors stop.
 
 When a remote connection cannot be established, the default is to keep the turn alive: after request retries,
 wait 5, 10, 20, 40, then 60 seconds between new batches. Stop interrupts the wait immediately. Set
@@ -292,7 +284,7 @@ The current model and provider generate a structured summary of older messages, 
 Recent messages keep their native API format and tool calls stay with their results. For Anthropic Messages,
 Freehand omits thinking and redacted thinking blocks tied to the replaced history from the active conversation.
 If a long task must be split, its early messages get a separate summary. The summarizer has no
-tools and cannot receive live steering; messages typed during it remain queued for the task. This works with
+tools; messages typed during it remain queued for the task. This works with
 Responses, Anthropic Messages and Chat Completions, including compatible gateways; it does not use a provider's
 native compact endpoint or automatically select a different model.
 

@@ -245,12 +245,6 @@ def test_invalid_selected_key_is_not_echoed(tmp_path, monkeypatch, capsys):
         srv.close()
 
 
-def test_invalid_unused_key_does_not_block_plan_login(monkeypatch):
-    monkeypatch.setenv("OPENAI_API_KEY", OPENAI + "\ninvalid")
-    monkeypatch.setattr(auth.Store, "has_login", lambda self: True)
-    assert session.credentials_problem({"provider": providers.RESPONSES, "auth": "auto"}) is None
-
-
 def test_model_discovery_rejects_an_invalid_selected_key(monkeypatch):
     monkeypatch.setenv("OTHER_API_KEY", OTHER + "\ninvalid")
     monkeypatch.setattr(auth, "list_models", lambda *args: pytest.fail("unexpected model list request"))

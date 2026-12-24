@@ -179,7 +179,7 @@ def test_disabled_keeps_existing_behavior(tmp_path):
     try:
         a, _ = agent(tmp_path, server.url, compaction={"enabled": False})
         before = copy.deepcopy(a.items)
-        expected = a.provider.body(a, False)["input"]
+        expected = a.provider.body(a)["input"]
         assert a.run_turn(interactive=True) == ("replied", "normal reply")
         assert len(server.requests) == 1
         assert server.requests[0]["input"] == expected
@@ -387,7 +387,6 @@ def test_exact_threshold_does_not_trigger_and_config_survives_restart(tmp_path):
 def test_queued_user_text_is_not_consumed_by_summary(tmp_path):
     a, _ = agent(tmp_path)
     def respond():
-        assert a._summary_request.cfg["mid_turn_steering"] == "off"
         assert not a._summary_request.tools
         a.queue_message("a follow-up while summarizing")
         return {"status": "completed", "output": [say("checkpoint")]}

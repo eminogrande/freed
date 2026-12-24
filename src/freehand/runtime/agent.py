@@ -74,7 +74,7 @@ RUNTIME_DIR = Path(__file__).resolve().parent
 RETRY_DELAY_S = 0.2
 CONNECTION_RETRY_DELAY_S = 5.0
 NETWORK_ERRORS = (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, OSError)
-# Error codes retrying cannot fix (Sign in with ChatGPT, API quota/auth, and rejected requests).
+# Error codes retrying cannot fix (API quota/auth, and rejected requests).
 NON_RETRYABLE_CODES = {
     "subscription_sharing_usage_limit_exceeded", "subscription_sharing_user_not_eligible",
     "subscription_sharing_unsupported_capability", "subscription_sharing_route_not_supported",
@@ -84,7 +84,6 @@ NON_RETRYABLE_CODES = {
     "authentication_error", "permission_error", "invalid_request_error", "context_length_exceeded",
     "model_not_found", "content_policy_violation", "invalid_prompt",
 }
-USAGE_LIMIT_CODE = "subscription_sharing_usage_limit_exceeded"
 
 def _per_million(inp: float, cached: float, write: float, out: float) -> dict[str, float]:
     return {"input": inp / 1e6, "cached_input": cached / 1e6, "cache_write": write / 1e6, "output": out / 1e6}
@@ -229,10 +228,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "api_base": "OpenAI-compatible Responses API base URL including the version; POST {api_base}/responses",
         "provider": "openai-responses | anthropic | openai-chat: the API, and the native format of transcript.json",
         "api_key_env": "environment variable holding the API key; unset = no key (e.g. behind a proxy)",
-        "auth": "auto | chatgpt | api_key | google | none: auto uses the ChatGPT sign-in (`freehand login`) when there "
-                "is one, otherwise the API key from api_key_env, otherwise no Authorization header; google sends an "
-                "access token from the Google Cloud sign-in (Vertex AI)",
-        "stream": "stream responses as server-sent events; always on with a ChatGPT sign-in, which requires it",
+        "auth": "auto | api_key | google | none: auto sends the API key from api_key_env when there is one, "
+                "otherwise no Authorization header; google sends an access token from the Google Cloud sign-in "
+                "(Vertex AI)",
+        "stream": "stream responses as server-sent events",
         "prompt_cache_key": "send the session ID as prompt_cache_key and as the session_id header, so the provider routes "
                             "every turn of the session to the same prompt cache",
         "reasoning_effort": "low | medium | high: reasoning effort of every model call",
@@ -692,25 +691,6 @@ class SessionBusy(RuntimeError):
     """Another Freehand process is currently running a turn in this session directory."""
 
 
-# ----------------------------------------------------------------------------------------------------------------- #
-def plan_signs(cfg: dict[str, Any]) -> bool:
-    """Whether the ChatGPT sign-in signs this config's calls. Only OpenAI's own address gets it, and not when the
-    config names a key of its own (`--api-key-env`): a gateway or a local server set as api_base must never be sent
-    the person's ChatGPT token. auth "chatgpt" asks for it outright."""
-    if str(cfg.get("provider") or _providers.RESPONSES) != _providers.RESPONSES:
-        return False
-    mode = str(cfg.get("auth") or "auto")
-    if mode != "auto":
-        return mode == "chatgpt"
-    default = _providers.get(_providers.RESPONSES)
-    if str(cfg.get("api_base") or default.api_base).rstrip("/") != default.api_base.rstrip("/"):
-        return False
-    env = cfg.get("api_key_env")
-    if env and env != default.api_key_env and _providers.api_key(str(env)):
-        return False
-    return _auth.Store().has_login()
-
-
 class Agent:
     # Session metadata can retain an older version after an upgrade.
     user_agent = f"freehand/{VERSION}"
@@ -749,10 +729,7 @@ class Agent:
         self._proc: subprocess.Popen | None = None    # the running bash command, so cancel() can kill it
         self._resp: Any = None                         # the open model response, so cancel() can cut it
         self._abort: Callable[[], None] | None = None  # cuts the active network socket even before headers arrive
-        self._steer: Any = None                        # while a steerable call runs: sends a message into it
         self.tools_gate: Any = None                    # an Event set once the files' snapshot is taken (see ui)
-        self.steerable = False                         # set by an interface someone types into (see Responses)
-        self._ws_off = False                           # the service refused WebSocket mode: HTTP for the session
         self._inbox: list[tuple[str, list[dict[str, Any]]]] = []  # keep each message paired with its images
         self._inbox_lock = threading.Lock()
         self.trace = _trace.Trace(_trace.trace_dir(root))   # what each call sent and got back; out of the model's view
@@ -769,7 +746,7 @@ class Agent:
         self.pre_bash_hook: Callable[[str], str | None] | None = None
         self.post_bash_hook: Callable[[str, int, float], Any] | None = None
         self.log_to_stderr = True
-        self.login_hint = "`freehand login`"          # how the person signs in again where they are (ui: /login)
+        self.login_hint = "`freehand login`"          # how the person saves a key again where they are (ui: /login)
         try:
             self.user = getpass.getuser()
         except Exception:  # noqa: BLE001
@@ -846,32 +823,16 @@ class Agent:
             raise Cancelled()
 
     def queue_message(self, text: str, images: list[dict[str, Any]] | None = None) -> None:
-        """Keep a whole message for the next call. Only text-only messages use the live steering transport."""
+        """Keep a whole message for the next call."""
         with self._inbox_lock:
             self._inbox.append((text, list(images or [])))
-            # Do not let a later text steer overtake an image waiting for the next call.
-            steer = self._steer if not any(parts for _, parts in self._inbox) else None
-        if steer is not None:
-            steer(text)
-
-    def steered(self, texts: list[str]) -> None:
-        """Messages the running response took in mid-turn: out of the inbox, into the journal where they went in."""
-        with self._inbox_lock:
-            for text in texts:
-                if (text, []) in self._inbox:
-                    self._inbox.remove((text, []))
-        for text in texts:
-            self.journal("user", text=text, queued=True, steered=True)
-            self.observe("delivered", text=text, steered=True)
 
     def unqueue(self, text: str) -> bool:
-        """Take back the latest matching message, unless the live transport may already have it."""
+        """Take back the latest matching message."""
         with self._inbox_lock:
             for i in range(len(self._inbox) - 1, -1, -1):
                 queued, images = self._inbox[i]
                 if queued == text:
-                    if self._steer is not None and not images:
-                        return False
                     del self._inbox[i]
                     return True
             return False
@@ -1145,14 +1106,10 @@ class Agent:
 
     # ---- model ------------------------------------------------------------------------------------------------------ #
     def credentials(self, force_refresh: bool = False) -> tuple[str | None, str]:
-        """The secret for the next call and which credential it is: "chatgpt", "google", "api_key" or "none"."""
-        if self.provider.name == _providers.COPILOT:
-            return None, "copilot"
+        """The secret for the next call and which credential it is: "google", "api_key" or "none"."""
         mode = str(self.cfg.get("auth") or "auto")
         if mode == "google":
             return _auth.google_token(force_refresh), "google"
-        if plan_signs(self.cfg):
-            return _auth.Store().access_token(force_refresh), "chatgpt"
         if mode in ("auto", "api_key"):
             key = _providers.request_key(_providers.key_env(self.cfg, self.provider))
             if key:
@@ -1180,12 +1137,6 @@ class Agent:
             self.meta["throttle_waits"] += 1
             self.meta["throttle_wait_s"] += wait
         return True
-
-    def fallback_http(self, detail: str) -> None:
-        self._ws_off = True
-        message = "Falling back from WebSockets to HTTPS transport."
-        self.log(f"{message} {detail}")
-        self.observe("transport_fallback", message=message, detail=detail[:2000])
 
     def _send_once(self, token: str | None, kind: str) -> dict[str, Any]:
         t1 = now()
@@ -1268,22 +1219,18 @@ class Agent:
         detail = error_detail(exc.body) if exc.status else exc.body
         # a sentence ends with a full stop, unless it ends with a link, which the stop would break when clicked
         detail = detail if detail.endswith((".", "!", "?")) or re.search(r"https?://\S+$", detail) else detail + "."
-        chatgpt = self.meta.get("auth") == "chatgpt"
         env = _providers.key_env(self.cfg, self.provider)
         retried = f", still after retrying for {exc.retried_s:.0f}s" if exc.retried_s else ""
         status = exc.status
         if status == 0:
             return f"No answer from {host}{retried}: {detail}"
-        if status == 401 and self.provider.name == _providers.COPILOT:
-            return "GitHub Copilot sign-in was not accepted. Run `freehand login copilot` to sign in again."
         if status == 401:
-            if not chatgpt and not env:
+            if not env:
                 # nothing was sent to refuse: the provider's own key stays with the provider's own address
                 return (f"{host} asked for an API key and none was sent (HTTP 401): {detail} Name the variable that "
                         'holds the key for this address with --api-key-env (or "api_key_env" in config.json).')
-            fix = (f"Run {self.login_hint} to sign in again." if chatgpt else
-                   f"Check the key in ${env}, or save a new one with {self.login_hint}.")
-            return f"{host} did not accept the {'ChatGPT sign-in' if chatgpt else 'API key'} (HTTP 401): {detail} {fix}"
+            fix = f"Check the key in ${env}, or save a new one with {self.login_hint}."
+            return f"{host} did not accept the API key (HTTP 401): {detail} {fix}"
         if status == 402 or exc.code == "insufficient_quota":
             return f"{host} says the account has no credit or quota left (HTTP {status}): {detail}"
         if status == 403:
@@ -1335,7 +1282,7 @@ class Agent:
             except _providers.HTTPStatusError as exc:
                 self._check_cancel()
                 last = ModelError(exc.status, exc.body)
-                if exc.status == 401 and kind in ("chatgpt", "google") and not refreshed:
+                if exc.status == 401 and kind == "google" and not refreshed:
                     refreshed = force_refresh = True
                     continue
                 if last.code in NON_RETRYABLE_CODES:
@@ -1349,7 +1296,7 @@ class Agent:
                 reason, detail = f"HTTP {status}", error_detail(exc.body)
             except StreamFailure as exc:
                 self._check_cancel()
-                last = ModelError(429 if exc.code == USAGE_LIMIT_CODE else 200, exc.body)
+                last = ModelError(200, exc.body)
                 if (exc.code in NON_RETRYABLE_CODES or image_input_error(exc.body) or _compaction.overflow(last)
                         or (self.edited_pending and last.rejects_transcript_edit())):
                     raise last from None
@@ -1382,13 +1329,6 @@ class Agent:
                 raise
             self._check_cancel()
             if retries >= limit:
-                if getattr(self, "_last_transport", None) == "websocket" and not getattr(self, "_ws_off", False):
-                    if retry_after is not None:
-                        if not self._backoff(retry_after, reason, retries, status, detail, max_retries=limit):
-                            break
-                    self.fallback_http(detail or reason)
-                    retries = 0
-                    continue
                 break
             wait = retry_after if retry_after is not None else retry_delay(retries)
             if not self._backoff(wait, reason, retries, status, detail, max_retries=limit):
@@ -1450,8 +1390,7 @@ class Agent:
                          cache_write_tokens=written, output_tokens=out, cost_usd=round(cost, 6) if has_cost else None)
             return
         m["model_calls"] += 1
-        context = resp.get("_provider_context_tokens") if self.cfg.get("provider") == _providers.COPILOT else None
-        m["last_context_tokens"] = context if type(context) is int and context > 0 else inp
+        m["last_context_tokens"] = inp
         self.context_est = None
         m["model_latency_s"] = round(m["model_latency_s"] + float(resp.get("_latency_s") or 0), 1)
         self.journal("model_call", request=self._req, model=resp.get("model"), request_model=priced,
@@ -1522,7 +1461,7 @@ class Agent:
                             "instructions", "max_tokens", "max_completion_tokens", "max_output_tokens",
                             "response_format", "text"):
                     extra.pop(key, None)
-                request.cfg = {**original_cfg, "max_output_tokens": cap, "mid_turn_steering": "off",
+                request.cfg = {**original_cfg, "max_output_tokens": cap,
                                "parallel_tool_calls": True, "request_extra": extra}
                 resp = self.call_model()
                 self.account(resp)
@@ -1748,8 +1687,6 @@ class Agent:
         cost = f" | ${m['cost_usd']:.2f}" if m.get("cost_known", True) else ""
         window = f" / {int(self.cfg['context_window']):,}" if self.cfg.get("context_window") else ""
         used = m["last_context_tokens"]
-        if self.cfg.get("provider") == _providers.COPILOT and self.context_est is not None:
-            used = self.context_est
         return (f"[harness] turn {m['turn']} | context {used:,}{window} tokens | total in {m['input_tokens']:,} "
                 f"(cached {m['cached_tokens']:,}) out {m['output_tokens']:,}{cost} | "
                 f"{(now() - m['t0']) / 60:.1f} min elapsed")
@@ -1773,8 +1710,6 @@ class Agent:
         if hasattr(previous, "close"):
             previous.close()
         self.provider = _providers.get(self.cfg.get("provider"))
-        if self.provider.name == _providers.COPILOT:
-            self.provider.apply_window(self)
         self.load_prompt()
         self.meta["src_hash"] = src_hash(RUNTIME_DIR)   # the code running now is what is on disk
         if resumed:
@@ -1796,7 +1731,7 @@ class Agent:
                 self.log(f"resumed at turn {self.meta['turn']} ({len(self.items)} items)")
             status, summary = self.run_turn(interactive=False)
             self.finish(status, summary)
-            return 1 if status in ("error", "stopped_usage_limit") else 0
+            return 1 if status == "error" else 0
 
     def add_user_context(self, text: str) -> None:
         """Interactive, between turns: something the person shares without asking for a turn (e.g. `!command`).
@@ -1961,9 +1896,6 @@ class Agent:
                     self.save_transcript()
                     self.save_meta()
                     continue
-                if exc.code == USAGE_LIMIT_CODE:
-                    return "stopped_usage_limit", ("Usage limit reached on your ChatGPT plan (or on Freehand's share "
-                                                   f"of it). Manage usage: {_auth.USAGE_URL}")
                 if exc.code == "context_length_exceeded" or re.search(
                         r"context (length|window)|maximum context|prompt is too long|input token count.*exceeds|"
                         r"exceeded the model's context size",
@@ -1975,8 +1907,6 @@ class Agent:
             except _auth.NeedLogin as exc:
                 return "error", f"{exc}"
             self.edited_pending = False      # the API accepted what we sent
-            if resp.get("_steered"):
-                self.steered(list(resp["_steered"]))
             self.account(resp)
             rollback = None
             if checkpoint is not None:
@@ -2006,7 +1936,6 @@ class Agent:
             empty_replies = 0
             if progress is not None:
                 progress.observe(reply)
-            response_start = len(self.items)
             self.items.extend(new_items)
             if resp.get("status") == "incomplete":
                 self.notes.append(f"[harness] the model response was cut off: {json.dumps(resp.get('incomplete_details'))}")
@@ -2041,9 +1970,6 @@ class Agent:
                         self.journal("tool_error", tool=name, error=result[:3000])
                 self.items.append(self.provider.tool_result(call.get("call_id"), result))
                 self.observe("tool_end", name=name, args=args, result=result)
-            # The next disposable session imports the new tool output too. Keep this estimate out of billing.
-            if calls and self.cfg.get("provider") == _providers.COPILOT:
-                self.context_est = m["last_context_tokens"] + _compaction.estimate(self.items[response_start:])
             self.load_transcript_if_edited(when="mid-turn")   # edited through bash during this turn: keep the edit
             self.flush_notes()                                 # so transcript.json is exactly what the next call sends
             if self.cfg.get("status_line", True):

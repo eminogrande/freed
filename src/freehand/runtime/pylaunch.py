@@ -1,4 +1,4 @@
-"""How Freehand starts a Python helper of its own (a terminal, an MCP worker, the web server, the Copilot adapter).
+"""How Freehand starts a Python helper of its own (a terminal, an MCP worker, the web server).
 
 `python -m module` puts the working directory first on sys.path, and these helpers run in the project folder: a
 project that has a `freehand/` folder, or a file named like a standard module (`json.py`, `fcntl.py`), would then be

@@ -1,7 +1,6 @@
 """Test helpers: a scripted Responses API and a session directory laid out the way container mode uses it."""
 from __future__ import annotations
 
-import base64
 import importlib.util
 import json
 import os
@@ -9,8 +8,7 @@ import shutil
 import subprocess
 import sys
 import threading
-import time
-import urllib.parse
+
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -67,7 +65,7 @@ def stream_events(resp):
 
 def send_sse(handler, events, content_type="text/event-stream"):
     handler.send_response(200)
-    if content_type:                      # the ChatGPT sign-in route sends no Content-Type at all
+    if content_type:                      # a service may send no Content-Type header at all
         handler.send_header("Content-Type", content_type)
     handler.end_headers()
     for ev in events:
@@ -166,30 +164,11 @@ def developer_texts(items):
     return [c.get("text", "") for i in items if i.get("role") == "developer" for c in i["content"]]
 
 
-def fake_jwt(claims):
-    enc = lambda d: base64.urlsafe_b64encode(json.dumps(d).encode()).rstrip(b"=").decode()
-    return f"{enc({'alg': 'none'})}.{enc(claims)}.sig"
+class FakeModelList:
+    """A service's GET /v1/models: an OpenAI-style list ("models") with one entry that carries no window."""
 
-
-class FakeAuth:
-    """OpenAI's sign-in endpoints as far as Freehand uses them: token (code exchange and refresh), OIDC discovery,
-    revocation, and the plan's model list. Records every form it receives."""
-
-    def __init__(self, scope="openid profile email offline_access resource.invoke chatgpt.tokens.use.direct",
-                 rotate_refresh_tokens=False, refresh_delay=0):
-        self.scope = scope
-        self.forms: list[dict] = []
-        self.revoked: list[dict] = []
-        self.nonce = None                     # set by the test from the authorize URL
-        self.client_id = "oaiapp_test"
-        self.refresh_error = None             # e.g. "invalid_grant" to make refreshes fail terminally
-        self.issued = 0
-        # Optional slow-token-endpoint knobs, off by default: rotate_refresh_tokens retires each refresh token
-        # when it accepts it (reuse then answers refresh_token_reused, as the real endpoint does) and
-        # refresh_delay sleeps that long before answering, as a slow network would.
-        self.rotate_refresh_tokens = rotate_refresh_tokens
-        self.refresh_delay = refresh_delay
-        self.valid_refresh = "refresh-0"      # what signed_in_store writes; rotated per issue when enabled
+    def __init__(self, models=None):
+        self.models = models or [{"slug": "gpt-6.1-sol", "display_name": "GPT-6.1 Sol", "visibility": "list"}]
         srv = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -197,42 +176,10 @@ class FakeAuth:
                 pass
 
             def do_GET(self):
-                if self.path == "/.well-known/openid-configuration":
-                    send_json(self, 200, {"revocation_endpoint": srv.url + "/oauth/revoke"})
-                elif self.path == "/v1/models":
-                    send_json(self, 200, {"models": [
-                        {"slug": "gpt-6.1-sol", "display_name": "GPT-6.1 Sol", "visibility": "list"},
-                        {"slug": "internal-x", "display_name": "X", "visibility": "hide"}]})
+                if self.path == "/v1/models":
+                    send_json(self, 200, {"models": srv.models})
                 else:
                     send_json(self, 404, {"error": "not found"})
-
-            def do_POST(self):
-                form = {k: v[0] for k, v in urllib.parse.parse_qs(
-                    self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()).items()}
-                if self.path == "/oauth/revoke":
-                    srv.revoked.append(form)
-                    self.send_response(200)
-                    self.send_header("Content-Length", "0")
-                    self.end_headers()
-                    return
-                srv.forms.append(form)
-                if form.get("grant_type") == "refresh_token" and srv.refresh_error:
-                    send_json(self, 400, {"error": srv.refresh_error})
-                    return
-                if (form.get("grant_type") == "refresh_token" and srv.rotate_refresh_tokens
-                        and form.get("refresh_token") != srv.valid_refresh):
-                    send_json(self, 400, {"error": "refresh_token_reused"})
-                    return
-                srv.issued += 1
-                if srv.rotate_refresh_tokens:
-                    srv.valid_refresh = f"refresh-{srv.issued}"    # retired before the answer leaves the server
-                if form.get("grant_type") == "refresh_token":
-                    time.sleep(srv.refresh_delay)
-                send_json(self, 200, {
-                    "access_token": f"access-{srv.issued}", "refresh_token": f"refresh-{srv.issued}",
-                    "id_token": fake_jwt({"iss": srv.url, "aud": srv.client_id, "sub": "user-1",
-                                          "email": "dev@example.com", "nonce": srv.nonce, "exp": time.time() + 3600}),
-                    "token_type": "Bearer", "expires_in": 3600, "scope": srv.scope})
 
         self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
@@ -242,13 +189,3 @@ class FakeAuth:
     def close(self):
         self.httpd.shutdown()
         self.httpd.server_close()
-
-
-def signed_in_store(home: Path, *, access="access-0", expires_in=3600.0, client_id="oaiapp_test", plan=True):
-    """Write an auth.json for an already signed-in account."""
-    home.mkdir(parents=True, exist_ok=True)
-    record = {"subject": "user-1", "email": "dev@example.com", "client_id": client_id, "access_token": access,
-              "refresh_token": "refresh-0", "expires_at": time.time() + expires_in, "plan_usage": plan,
-              "scopes": ["chatgpt.tokens.use.direct"] if plan else []}
-    (home / "auth.json").write_text(json.dumps({"active": "user-1", "accounts": {"user-1": record}}))
-    return home / "auth.json"

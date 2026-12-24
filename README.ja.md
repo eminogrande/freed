@@ -79,7 +79,7 @@ Freehand をインストールします。uv がすでにある場合は、`uv t
 ### ターミナル
 
 ```bash
-freehand login            # Continue with ChatGPT (Plus or Pro); or an API key: freehand login openai | anthropic
+freehand login openai     # API キーを保存します: freehand login openai | anthropic
 cd your/project
 freehand                  # interactive session in this directory
 freehand -c               # continue the last session here
@@ -180,7 +180,7 @@ API エンドポイントを使い、条件をそろえて並べて再実行し�
 
 | プロバイダー | サインイン方法 |
 |---|---|
-| OpenAI（既定） | ChatGPT Plus または Pro プランなら `freehand login`、API キーなら `freehand login openai` |
+| OpenAI（既定） | `freehand login openai`（API キー） |
 | Anthropic | `freehand login anthropic` の後、`freehand --provider anthropic` |
 | OpenAI 互換の任意の Chat Completions API | `freehand --provider openai-chat --api-base <url> --api-key-env <VAR>` |
 | LiteLLM などのゲートウェイ（GPT、Claude、Gemini を一つのキーで利用） | [docs/gateway.md](docs/gateway.md) |

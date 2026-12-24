@@ -22,8 +22,6 @@ def _dummy_agent(model: str, api_base: str = "https://api.openai.com/v1", items:
                 "parameters": {"type": "object", "properties": {"command": {"type": "string"}},
                                "required": ["command"]}}],
         meta={"session_id": "00000000000040008000000000000001"},
-        steerable=True,
-        _ws_off=False,
         _on_stream=lambda k, d: events.append((k, d)),
         _events=events,
     )
@@ -99,9 +97,6 @@ def test_minimax_m4_keeps_gateway_routing_and_request_overrides():
 
 
 def test_future_model_generations_preserve_capabilities_without_hardcoded_bumps():
-    # OpenAI GPT-7+ stays steerable
-    assert providers.Responses().steerable(_dummy_agent("gpt-7-astra", "https://api.openai.com/v1")) is True
-    assert providers.Responses().steerable(_dummy_agent("gpt-4o", "https://api.openai.com/v1")) is False
     # Claude 6+ takes mid-conversation system messages
     assert providers.takes_system("claude-opus-6") is True
     assert providers.takes_system("my-gw-claude-sonnet-6-5") is True
@@ -150,7 +145,7 @@ def test_anthropic_sendable_drops_unsigned_thinking_and_fixes_system_placement()
 @pytest.mark.parametrize("effort", ["low", "medium", "high", "xhigh", "max"])
 @pytest.mark.parametrize("model", ["gpt-5.6-sol", "gpt-6-astra", "gw-gpt-6-astra"])
 def test_responses_preserves_the_selected_effort(effort, model):
-    body = providers.Responses().body(_dummy_agent(model, effort=effort), False)
+    body = providers.Responses().body(_dummy_agent(model, effort=effort))
     assert body["reasoning"]["effort"] == effort
 
 

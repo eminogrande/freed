@@ -47,7 +47,6 @@ except ImportError:                    # run as a script (container mode)
     import osutil as _osutil  # noqa: E402
     from calltrace import mark_cache_points  # noqa: E402
 
-COPILOT = "copilot"
 RESPONSES, ANTHROPIC, CHAT = "openai-responses", "anthropic", "openai-chat"
 
 
@@ -225,7 +224,7 @@ IMAGE_REMOVED = "[harness] an attached image was removed because the API rejecte
 
 # ----------------------------------------------------------------------------------------------------------------- #
 class Responses:
-    """OpenAI Responses API (also the ChatGPT sign-in route). The transcript is the `input` item list."""
+    """OpenAI Responses API. The transcript is the `input` item list."""
 
     name = RESPONSES
     api_base = "https://api.openai.com/v1"
@@ -322,7 +321,7 @@ class Responses:
         return [it for it in items if not (isinstance(it, dict) and it.get("type") == "reasoning"
                                            and not it.get("encrypted_content"))]
 
-    def body(self, agent: Any, plan: bool) -> dict[str, Any]:
+    def body(self, agent: Any) -> dict[str, Any]:
         cfg = agent.cfg
         items = [{k: v for k, v in it.items() if k != "id"} if it.get("type") in self.UNSENT_ID and "id" in it else it
                  for it in self.sendable(imagefiles.outgoing(agent, self.name))]
@@ -332,7 +331,7 @@ class Responses:
             "parallel_tool_calls": bool(cfg.get("parallel_tool_calls", True)),
             "reasoning": {"effort": effort},
             "store": False, "include": ["reasoning.encrypted_content"],
-            "stream": bool(cfg.get("stream", True)) or plan,       # a ChatGPT sign-in requires streaming
+            "stream": bool(cfg.get("stream", True)),
         }
         if cfg.get("service_tier") is not None:
             body["service_tier"] = cfg["service_tier"]
@@ -340,34 +339,22 @@ class Responses:
             body["reasoning"]["summary"] = cfg["reasoning_summary"]
         if cfg.get("prompt_cache_key", True):
             body["prompt_cache_key"] = agent.meta["session_id"]
-        if cfg.get("max_output_tokens") and not plan:            # rejected with a ChatGPT sign-in
+        if cfg.get("max_output_tokens"):
             body["max_output_tokens"] = int(cfg["max_output_tokens"])
         return body
 
     def send(self, agent: Any, token: str | None, kind: str) -> dict[str, Any]:
         cfg = agent.cfg
-        body = self.body(agent, kind == "chatgpt")
+        body = self.body(agent)
         headers = {"Content-Type": "application/json"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
         if cfg.get("prompt_cache_key", True):
-            # Session affinity. Without this header the ChatGPT sign-in route sent each call to a different cache:
-            # 0 of 4 calls hit it on a 8K-token prefix; with it, 98% of the prefix was cached (2026-10-11).
+            # Session affinity. Without this header each call reached a different cache: 0 of 4 calls hit it on a
+            # 8K-token prefix; with it, 98% of the prefix was cached (2026-10-11, measured at OpenAI itself).
             headers["session_id"] = str(uuid.UUID(agent.meta["session_id"]))
         url = str(cfg["api_base"]).rstrip("/") + "/responses"
         agent.sending(body, "input")
-        if self.steerable(agent):
-            ws = _wsclient()
-            try:
-                return self.send_ws(agent, url, headers, body)
-            except ws.HandshakeError as exc:
-                if exc.status in (401, 429) or exc.status >= 500:
-                    raise HTTPStatusError(exc.status, exc.body, _retry_after(exc.headers)) from None
-                agent.fallback_http(f"WebSocket mode refused (HTTP {exc.status}).")
-            except (ws.Closed, OSError, TimeoutError) as exc:
-                agent._check_cancel()
-                # Corporate proxies or firewalls often block WebSocket upgrades or direct TCP; fall back to HTTP SSE.
-                agent.fallback_http(f"WebSocket connection failed ({exc}).")
         agent._last_transport = "http"
         agent._response_started = False
         out = _post(agent, url, headers, body, lambda resp: read_stream(resp, agent._on_stream))
@@ -375,144 +362,6 @@ class Responses:
         # route) answers with one object, which must be one too.
         return check_json_reply(out, lambda d: d.get("status") in ("completed", "incomplete")
                                 and isinstance(d.get("output", []), list))
-
-
-    def steerable(self, agent: Any) -> bool:
-        """Whether this call goes over the WebSocket mode, where a message typed while the model works steers the
-        running response (`response.steer`) instead of waiting for the next call. Only for an interface someone types
-        into, and by default only where it exists: the GPT-6 family at OpenAI itself. `mid_turn_steering`: "auto",
-        true or false."""
-        cfg = agent.cfg
-        setting = cfg.get("mid_turn_steering", "auto")
-        if setting in (False, "off") or not getattr(agent, "steerable", False) or getattr(agent, "_ws_off", False):
-            return False
-        if setting in (True, "on"):
-            return True
-        host = urllib.parse.urlparse(str(cfg.get("api_base") or "")).hostname
-        slug = str(cfg.get("model") or "").split("/")[-1].lower()
-        return host == "api.openai.com" and bool(re.match(r"gpt-(?:[6-9]|\d{2,})(?:[.\-]|$)", slug))
-
-    def send_ws(self, agent: Any, url: str, headers: dict[str, str], body: dict[str, Any]) -> dict[str, Any]:
-        """One model call over a WebSocket, steerable while it runs. A message the person sends meanwhile goes out as
-        `response.steer`; once accepted, the service ends the response at its current item and continues in a new
-        one that has the message. The responses of such a chain come back as one: their output items in order, with
-        each steered message as a user message where it went in (`_steered` lists them, so the agent takes them out
-        of its inbox), and the last one's status and usage (the earlier ones are counted here). A response that ends
-        in a tool call is not continued by the service: what was steered at it stays in the inbox for the next call."""
-        ws_mod = _wsclient()
-        with _SocketTracker(agent) as tracker:
-            agent._last_transport = "websocket"
-            ws = ws_mod.WebSocket("ws" + url[len("http"):] if url.startswith("http") else url, headers,
-                                  timeout=response_timeout(agent), on_socket=tracker.track,
-                                  check_cancel=getattr(agent, "_check_cancel", None))
-            agent._response_started = True
-            request = {k: v for k, v in body.items() if k not in ("stream", "background")}
-            request["type"] = "response.create"
-            lock = threading.Lock()
-            state: dict[str, Any] = {"current": None, "pending": [], "accepted": [], "early": [], "open": True}
-
-            def send_steer(text: str) -> bool:        # with the lock held
-                try:
-                    ws.send_json({"type": "response.steer", "previous_response_id": state["current"], "input": text})
-                except Exception:  # noqa: BLE001  -- not steered: it waits in the inbox for the next call
-                    return False
-                state["pending"].append(text)
-                return True
-
-            def steer(text: str) -> bool:
-                with lock:
-                    if not state["open"]:
-                        return False
-                    if state["current"] is None:      # before the response has an id: sent as soon as it has one
-                        state["early"].append(text)
-                        return True
-                    return send_steer(text)
-
-            output: list[dict[str, Any]] = []
-            consumed: list[str] = []
-            items = _ResponseItems()
-            last: dict[str, Any] | None = None
-            streaming = True                                  # a response of the chain is under way
-            agent._resp = ws
-            watch = _StallWatch(tracker, stall_timeout(agent))     # recv_json answers pings without returning
-            try:
-                agent._steer = steer                          # before the request: a message typed at once is not lost
-                ws.send_json(request)
-                watch.start()
-                while True:
-                    try:
-                        d = ws.recv_json()
-                    except (ws_mod.Closed, OSError) as exc:
-                        if watch.fired:       # like a silent socket: a retry here, not the fallback to HTTP
-                            raise StreamInterrupted(f"the WebSocket stalled: {watch.error()}") from None
-                        raise StreamInterrupted(f"the WebSocket closed before the response finished ({exc})") from None
-                    watch.data()
-                    if not isinstance(d, dict):
-                        continue
-                    kind = str(d.get("type") or "")
-                    ended = False
-                    if kind == "response.steer.accepted":
-                        with lock:
-                            if state["pending"]:
-                                state["accepted"].append(state["pending"].pop(0))
-                    elif kind == "response.steer.failed":
-                        with lock:
-                            if state["pending"]:
-                                state["pending"].pop(0)
-                    else:
-                        if kind == "response.created":
-                            with lock:
-                                if state["current"] is not None:      # a continuation: it carries what was steered in
-                                    output.extend(self.user([{"type": "input_text", "text": t}])
-                                                  for t in state["accepted"])
-                                    consumed.extend(state["accepted"])
-                                    state["accepted"] = []
-                                state["current"] = (d.get("response") or {}).get("id")
-                                early, state["early"] = state["early"], []
-                                for text in early:
-                                    send_steer(text)
-                            items, streaming = _ResponseItems(), True
-                        agent._on_stream(kind, d)
-                        if kind == "response.output_item.done" and isinstance(d.get("item"), dict):
-                            items.add(d)
-                        elif kind in ("response.completed", "response.incomplete"):
-                            final = items.finish(d)
-                            output.extend(final.get("output") or [])
-                            if last is not None:
-                                agent.account(last)               # an earlier response of the chain
-                            last, streaming = final, False
-                            ended = True
-                        elif kind == "response.failed":
-                            err = (d.get("response") or {}).get("error") or {}
-                            raise StreamFailure(err.get("code"), json.dumps({"error": err}))
-                        elif kind == "error":
-                            raise StreamFailure(d.get("code") or (d.get("error") or {}).get("code"), json.dumps(d))
-                    if not streaming and (ended or kind.startswith("response.steer.")):
-                        with lock:
-                            calls = any(it.get("type") == "function_call" for it in last.get("output") or [])
-                            if calls or not (state["pending"] or state["accepted"]):
-                                state["current"], state["open"] = None, False   # what is left waits in the inbox
-                                break
-                            # else a steer is still to be answered, or its continuation is still to come
-            finally:
-                watch.stop()
-                with lock:
-                    state["open"] = False
-                agent._steer = None
-                agent._resp = None
-                ws.close()
-        result = dict(last or {})
-        result["output"] = output
-        result["_steered"] = consumed
-        return result
-
-
-def _wsclient() -> Any:
-    try:
-        from . import wsclient
-    except ImportError:                  # the runtime run as a script: its own directory holds the siblings
-        import wsclient  # type: ignore[no-redef]
-    return wsclient
 
 
 def _abort_socket(sock: Any) -> None:
@@ -674,7 +523,7 @@ def _hook_httpx_sockets(client: Any, tracker: _SocketTracker) -> None:
 
 
 def _post(agent: Any, url: str, headers: dict[str, str], body: dict[str, Any], read_stream: Any) -> dict[str, Any]:
-    """POST a JSON body; read a stream when one was asked for (the ChatGPT route sends no Content-Type), else JSON."""
+    """POST a JSON body; read a stream when one was asked for (a gateway may send no Content-Type), else JSON."""
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST", headers=headers)
     if not req.has_header("User-agent"):
         req.add_header("User-Agent", agent.user_agent)
@@ -1616,80 +1465,7 @@ class Anthropic:
         else:
             agent._check_cancel()
 
-
-class Copilot(Chat):
-    """Official SDK inference, using Chat-shaped editable history and Freehand-owned tool execution."""
-
-    name = COPILOT
-    api_base = "https://api.githubcopilot.com"
-    api_key_env = "COPILOT_GITHUB_TOKEN"
-
-    def __init__(self) -> None:
-        self.bridge = None
-        self._applied: tuple[Any, Any] | None = None
-        self._ceiling = 0
-
-    def apply_window(self, agent: Any) -> None:
-        cfg = agent.cfg
-        sample = agent.meta.get("copilot_window")
-        if not isinstance(sample, dict) or sample.get("model") != cfg.get("model"):
-            return
-        limit = sample.get("limit")
-        if type(limit) is not int or limit <= 0:
-            return
-        # A previous measurement must not become a permanent ceiling if the active tier changes.
-        if self._applied != (cfg["model"], cfg.get("context_window")):
-            configured = cfg.get("context_window")
-            try:
-                self._ceiling = int(configured) if not isinstance(configured, bool) else 0
-            except (TypeError, ValueError, OverflowError):
-                self._ceiling = 0
-        cfg["context_window"] = min(limit, self._ceiling) if self._ceiling > 0 else limit
-        self._applied = (cfg["model"], cfg["context_window"])
-
-    def close(self) -> None:
-        if self.bridge is not None:
-            self.bridge.close()
-
-    def send(self, agent: Any, token: str | None, kind: str) -> dict[str, Any]:
-        try:
-            from . import copilot
-        except ImportError:
-            import copilot
-        cfg = agent.cfg
-        if (cfg.get("gateway") or (cfg.get("api_base") or self.api_base).rstrip("/") != self.api_base
-                or cfg.get("auth") not in (None, "auto") or cfg.get("request_extra")
-                or cfg.get("max_output_tokens")):
-            raise HTTPStatusError(400, "Copilot uses the official SDK sign-in; custom endpoints, authentication "
-                                  "modes, request_extra and max_output_tokens are not supported.")
-        if self.bridge is None:
-            self.bridge = copilot.Bridge()
-        body = {"model": cfg["model"], "prompt": agent.prompt, "items": imagefiles.outgoing(agent, self.name),
-                "tools": agent.tools, "effort": cfg.get("reasoning_effort")}
-        agent.sending(body, "items")
-        agent._last_transport = "copilot-sdk"
-        agent._resp = self.bridge
-
-        def notify(message: dict[str, Any]) -> None:
-            if message.get("event"):
-                agent._response_started = True
-                agent._on_stream(message["event"], message.get("data") or {})
-        try:
-            result = self.bridge.request("call", body, timeout=response_timeout(agent), notify=notify,
-                                         check=agent._check_cancel)
-            limit = result.get("_provider_context_window")
-            if type(limit) is int and limit > 0 and cfg.get("model") == body["model"]:
-                agent.meta["copilot_window"] = {"model": body["model"], "limit": limit}
-                self.apply_window(agent)
-            return result
-        except copilot.CopilotError as exc:
-            agent._check_cancel()
-            raise HTTPStatusError(exc.status, str(exc)) from None
-        finally:
-            agent._resp = None
-
-
-PROVIDERS = {RESPONSES: Responses, CHAT: Chat, ANTHROPIC: Anthropic, COPILOT: Copilot}
+PROVIDERS = {RESPONSES: Responses, CHAT: Chat, ANTHROPIC: Anthropic}
 
 
 # ---- switching APIs mid-session (/model across Responses, Anthropic Messages and Chat Completions) ----------------- #
@@ -1905,9 +1681,8 @@ def convert(items: list[dict[str, Any]], src: str, dst: str) -> list[dict[str, A
     if src == dst and src in PROVIDERS:
         return items
     to_resp = {RESPONSES: lambda x: x, ANTHROPIC: to_responses,
-               CHAT: chat_to_responses, COPILOT: chat_to_responses}.get(src)
-    from_resp = {RESPONSES: lambda x: x, ANTHROPIC: to_anthropic,
-                 CHAT: responses_to_chat, COPILOT: responses_to_chat}.get(dst)
+               CHAT: chat_to_responses}.get(src)
+    from_resp = {RESPONSES: lambda x: x, ANTHROPIC: to_anthropic, CHAT: responses_to_chat}.get(dst)
     return from_resp(to_resp(items)) if to_resp and from_resp else None
 
 def get(name: str | None) -> Any:
