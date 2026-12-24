@@ -494,12 +494,9 @@ class Workbench:
                     continue
                 rows.append({"name": path.parent.name, "text": path.read_text(encoding="utf-8"), "path": str(path)})
             return {"items": rows}
-        if action in ("git-summary", "scripts"):
-            _, cwd, project = self.place(data)
-            if action == "scripts":
-                return {"items": scripts(project), "project": project}
-            from freehand import gitflow
-            return gitflow.summary(cwd, pr=data.get("pr") != "0")
+        if action == "scripts":
+            _, _, project = self.place(data)
+            return {"items": scripts(project), "project": project}
         c, cwd = self.context(data)
         if action == "files":
             base = c.dir if data.get("root") == "session" else cwd
@@ -772,23 +769,6 @@ class Workbench:
                 else:
                     require(data.get("confirm") is True, "Confirm discarding these unstaged changes.")
                     out = git(root, "restore", "--worktree", "--", *paths)
-            elif operation in ("commit-all", "commit-push", "push-auto", "create-pr", "merge-back"):
-                from freehand import gitflow
-                out = ""
-                require(operation == "commit-all" or data.get("confirm") is True, "Confirm the push.")
-                if operation in ("commit-all", "commit-push"):
-                    out = gitflow.commit_all(root, data.get("message"))
-                if operation in ("commit-push", "push-auto"):
-                    out += gitflow.push(root, expect=data.get("expect"))
-                if operation == "create-pr":
-                    if isinstance(data.get("message"), str) and data["message"].strip():
-                        out = gitflow.commit_all(root, data["message"])
-                    return {**gitflow.create_pr(root, str(data.get("title") or ""), str(data.get("body") or ""),
-                                                expect=data.get("expect")),
-                            "commit": out}
-                if operation == "merge-back":
-                    return gitflow.merge_back(root)
-                return {"output": out}
             elif operation == "commit":
                 message = data.get("message")
                 require(isinstance(message, str) and message.strip(), "Write a commit message.")
@@ -812,14 +792,9 @@ class Workbench:
                 git(root, "check-ref-format", "--branch", ref)
                 require(data.get("confirm") is True and not ref.startswith("-"), "Confirm deleting the merged branch.")
                 out = git(root, "branch", "--delete", "--", ref)
-            elif operation in ("fetch", "pull", "push"):
+            elif operation in ("fetch", "pull"):
                 require(data.get("confirm") is True, "Confirm the remote operation.")
-                extra = ["--ff-only"] if operation == "pull" else []
-                if operation == "push":
-                    from freehand import gitflow
-                    out = gitflow.push(root, upstream=data.get("upstream") or None, expect=data.get("expect"))
-                else:
-                    out = git(root, operation, *extra, timeout=120)
+                out = git(root, operation, *(["--ff-only"] if operation == "pull" else []), timeout=120)
             elif operation in ("switch", "branch", "merge", "worktree-add"):
                 git(root, "check-ref-format", "--branch", ref)
                 require(not ref.startswith("-"), "Invalid branch.")
