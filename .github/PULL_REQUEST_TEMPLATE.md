@@ -21,5 +21,5 @@
 - [ ] AI disclosure: <!-- write "No AI used" or "AI-assisted (personally tested and verified)" -->
 - [ ] `uv run pyflakes src tests .github/scripts` prints nothing and relevant tests pass locally (full suite runs in CI)
 - [ ] Left `CHANGELOG.md` untouched (maintainers update it at release time)
-- [ ] No change to what the model sees (prompt, tool descriptions, status line, notes), or benchmark evidence attached
+- [ ] No change to what the model sees (prompt, tool descriptions, status line, notes), or the change is described
 - [ ] `src/freehand/runtime/` still uses only the standard library and imports on Python 3.9
