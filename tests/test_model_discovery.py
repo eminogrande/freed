@@ -7,7 +7,6 @@ import inspect
 import json
 import os
 from pathlib import Path
-from types import SimpleNamespace
 import subprocess
 import sys
 import threading
@@ -15,13 +14,9 @@ import time
 
 import pytest
 
-from freehand import cli, session, ui
+from freehand import cli, connections, session
 from freehand.runtime import auth
 from repl_driver import Driver, wait_until
-import test_connections as conn
-import test_workbench as wb
-
-client = wb.client
 PRIVATE = "fixture-private-response"
 
 
@@ -65,11 +60,11 @@ def model_service():
         assert all(path.startswith("/v1/models") for path in paths), paths
 
 
-def configure(client, service, provider="anthropic"):
+def configure(service, provider="anthropic"):
     base = service.base if provider == "anthropic" else service.base + "/v1"
-    return conn.add(client, "Discovery fixture", config={
-        "provider": provider, "api_base": base, "auth": "api_key", "model": "fixture-model",
-    }, key="fixture-only", default=True)
+    return connections.mutate({"name": "Discovery fixture", "default": True, "key": "fixture-only",
+                               "config": {"provider": provider, "api_base": base, "auth": "api_key",
+                                          "model": "fixture-model"}})["id"]
 
 
 def command():
@@ -82,67 +77,46 @@ def command():
 @pytest.mark.parametrize("status,code,detail", [(401, "unauthorized", "401"),
                                               (404, "unsupported", "manually"),
                                               (405, "unsupported", "manually")])
-def test_api_and_cli_use_settings_safe_errors(client, model_service, provider, status, code, detail):
+def test_api_and_cli_use_settings_safe_errors(model_service, provider, status, code, detail):
     model_service.status = status
-    cid = configure(client, model_service, provider)
-    sid = wb.create(client)
+    configure(model_service, provider)
     before = session.settings_path().read_bytes()
-    status, expected = wb.post(client, "connection-models", id=cid)
-    assert status == 502 and expected["code"] == "discovery_" + code
-    assert detail in expected["error"] and PRIVATE not in str(expected)
-    for route in ["/api/models", f"/api/sessions/{sid}/models"]:
-        status, result = client.request(route)
-        assert status == 502 and result["code"] == expected["code"]
-        assert result["error"] == expected["error"]
-        assert PRIVATE not in str(result)
     result = command()
     assert result.returncode == 1 and not result.stdout
-    assert result.stderr.strip() == expected["error"]
+    assert detail in result.stderr and PRIVATE not in result.stderr
     assert session.settings_path().read_bytes() == before
 
 
 @pytest.mark.parametrize("error", [LookupError(PRIVATE), KeyError(PRIVATE), RuntimeError(PRIVATE),
                                   TimeoutError(PRIVATE), auth.AuthError(PRIVATE)])
-def test_untrusted_exception_text_never_reaches_a_picker(client, monkeypatch, capsys, error):
-    conn.add(client, default=True)
-    sid = wb.create(client)
+def test_untrusted_exception_text_never_reaches_the_command_line(monkeypatch, capsys, error):
+    connections.mutate({"name": "Fixture", "default": True, "config": {"provider": "anthropic", "auth": "api_key"}})
 
     def fail(*args):
         raise error
 
-    monkeypatch.setattr(ui, "models_now", fail)
-    for route in ["/api/models", f"/api/sessions/{sid}/models"]:
-        status, result = client.request(route)
-        assert status == 502 and result["code"].startswith("discovery_")
-        assert PRIVATE not in str(result)
     monkeypatch.setattr(auth, "list_models", fail)
     assert cli.cmd_models(argparse.Namespace(provider=None, sync=False)) == 1
-    assert capsys.readouterr().err.strip() == result["error"]
-    shown = []
-    terminal = object.__new__(ui.Interactive)
-    terminal.agent = SimpleNamespace(cfg={})
-    terminal.model_cache = {}
-    terminal.wait = fail
-    terminal.say = lambda text, style: shown.append(text)
-    terminal.models()
-    assert len(shown) == 1 and PRIVATE not in str(shown)
+    assert PRIVATE not in capsys.readouterr().err
 
 
-def test_missing_anthropic_key_keeps_freehands_own_guidance(client, monkeypatch):
+def test_missing_anthropic_key_keeps_freehands_own_guidance(monkeypatch, capsys):
     variable = "FREEHAND_FIXTURE_MISSING_MODEL_KEY"
     monkeypatch.delenv(variable, raising=False)
-    conn.add(client, config={"provider": "anthropic", "auth": "api_key", "api_key_env": variable}, default=True)
-    sid = wb.create(client)
-    for route in ["/api/models", f"/api/sessions/{sid}/models"]:
-        status, result = client.request(route)
-        assert status == 502 and result["code"] == "discovery_credentials"
-        assert "freehand login anthropic" in result["error"] and variable in result["error"]
+    connections.mutate({"name": "Fixture", "default": True, "config": {
+        "provider": "anthropic", "auth": "api_key"}})
+    assert cli.cmd_models(argparse.Namespace(provider=None, sync=False)) == 1
+    assert "freehand login anthropic" in capsys.readouterr().err
+    connections.mutate({"name": "Custom", "default": True, "config": {
+        "provider": "anthropic", "auth": "api_key", "api_key_env": variable,
+        "api_base": "https://anthropic.example/v1"}})
+    assert cli.cmd_models(argparse.Namespace(provider=None, sync=False)) == 1
+    assert variable in capsys.readouterr().err
 
 
-def test_terminal_picker_uses_safe_error(client, model_service):
-    configure(client, model_service)
-    controller = client.hub.controller(wb.create(client))
-    driver = Driver(controller.dir, controller.cwd)
+def test_terminal_picker_uses_safe_error(model_service):
+    configure(model_service)
+    driver = Driver(session.create(Path.cwd(), interactive=True), Path.cwd())
     try:
         driver.send("/model\r")
         wait_until(lambda: "Authentication failed (HTTP 401)" in driver.out,
@@ -174,8 +148,8 @@ def test_the_models_command_bounds_its_model_requests(monkeypatch, capsys):
 
 
 @pytest.mark.parametrize("provider", ["anthropic", "openai-chat"])
-def test_cli_times_out_without_retrying_a_silent_service(client, model_service, provider):
-    configure(client, model_service, provider)
+def test_cli_times_out_without_retrying_a_silent_service(model_service, provider):
+    configure(model_service, provider)
     model_service.silent = True
     result = command()
     # Counted from the request's arrival: starting Python and importing an SDK takes seconds on a busy machine.

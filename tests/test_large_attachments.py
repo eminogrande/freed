@@ -13,14 +13,14 @@ import pytest
 from fakes import FakeResponses, say
 from freehand import attachments, inputs, session
 from repl_driver import Driver
-import test_web_e2e_more as web
 
-page = web.page
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5E"
+                       "rkJggg==")
 
 
 @pytest.fixture()
 def screenshot(tmp_path):
-    # Browser resizing is exercised on Python 3.10 too, where Pillow is not installed.
+    # Without Pillow (Python < 3.11) resizing is unavailable, so a terminal run explains instead of shrinking.
     def chunk(name, data):
         return struct.pack('!I', len(data)) + name + data + struct.pack('!I', zlib.crc32(name + data))
 
@@ -90,40 +90,11 @@ def test_terminal_large_image(tmp_path, screenshot, monkeypatch, kind):
         model.close()
 
 
-@pytest.mark.parametrize('switch', [False, True])
-def test_browser_large_image(tmp_path, isolated_home, page, screenshot, switch):
-    model = FakeResponses([[say('A screenshot.')]])
-    httpd, _ = web.serve(tmp_path, model.url, page)
-    try:
-        root = page.call('DOM.getDocument')['root']['nodeId']
-        node = page.call('DOM.querySelector', {'nodeId': root, 'selector': '#file'})['nodeId']
-        page.call('DOM.setFileInputFiles', {'nodeId': node, 'files': [str(screenshot)]})
-        page.wait_for('!pendingAttachments().length')
-        assert page.eval('view.images.length') == 1
-        page.wait_for("document.querySelector('.image-preview img')?.naturalWidth > 0")
-        size = page.eval('view.images[0].size')
-        assert '→' in page.eval("document.querySelector('.image-preview').title")
-        if switch:
-            session.save_setting('image_max_bytes', 500_000)
-            page.eval('ensureSession()')
-            page.wait_for('view.state?.image_max_bytes === 500000')
-        page.eval('send()')
-        page.wait_for("document.body.textContent.includes('A screenshot.')")
-        sent = sent_image(model)
-        if switch:
-            assert len(sent) <= 500_000 < size
-        else:
-            assert len(sent) == size
-        assert not page.exceptions
-    finally:
-        web.stop(httpd, model)
-
-
 def test_fitting_bytes_are_untouched_and_smaller_gateway_budgets_keep_jpeg():
-    assert attachments.prepare(web.PNG, len(web.PNG)) is web.PNG
+    assert attachments.prepare(PNG, len(PNG)) is PNG
     if sys.version_info < (3, 11):
         with pytest.raises(ValueError, match='smaller image'):
-            attachments.prepare(web.PNG + bytes(2048), 1024)
+            attachments.prepare(PNG + bytes(2048), 1024)
         return
     from PIL import Image
     out = BytesIO()
@@ -151,47 +122,9 @@ def test_large_corrupt_and_oversize_terminal_images_are_not_attached(tmp_path):
     assert not found and expected in notes[0]
 
 
-def test_large_image_errors_and_cancellation(tmp_path, isolated_home, page):
-    model = FakeResponses([])
-    httpd, _ = web.serve(tmp_path, model.url, page)
-    try:
-        page.eval("""setInput('Keep this draft');
-            attach([new File([new Uint8Array(20000001)], 'huge.png', {type:'image/png'}),
-                    new File([new Uint8Array(4000001)], 'broken.png', {type:'image/png'})])""")
-        page.wait_for("$('thumbs').querySelectorAll('.bad').length === 2")
-        assert '20.0 MB' in page.eval("$('thumbs').textContent")
-        page.eval('send()')
-        assert not model.requests and page.eval('input.value') == 'Keep this draft'
-        page.eval("""$('thumbs').querySelectorAll('.bad button').forEach(button => button.click());
-            attach([new File([new Uint8Array(4000001)], 'removed.png', {type:'image/png'})]);
-            $('thumbs').querySelector('.reading button').click()""")
-        page.eval('imageWork')
-        assert page.eval('!view.images.length && !attachmentReads.length')
-        assert not page.exceptions
-    finally:
-        web.stop(httpd, model)
-
-
 def test_multiple_named_images_respect_the_space_left_by_pastes(tmp_path):
     for number in range(3):
-        (tmp_path / f'{number}.png').write_bytes(web.PNG)
+        (tmp_path / f'{number}.png').write_bytes(PNG)
     found, notes = inputs.find_images('0.png 1.png 2.png', tmp_path, remaining=2)
-    assert [data for _, data in found] == [web.PNG, web.PNG]
+    assert [data for _, data in found] == [PNG, PNG]
     assert len(notes) == 1 and '8 images' in notes[0]
-
-
-def test_small_attachment_does_not_overtake_large_one(tmp_path, isolated_home, page, screenshot):
-    tiny = tmp_path / 'tiny.png'
-    tiny.write_bytes(web.PNG)
-    model = FakeResponses([])
-    httpd, _ = web.serve(tmp_path, model.url, page)
-    try:
-        root = page.call('DOM.getDocument')['root']['nodeId']
-        node = page.call('DOM.querySelector', {'nodeId': root, 'selector': '#file'})['nodeId']
-        page.call('DOM.setFileInputFiles', {'nodeId': node, 'files': [str(screenshot), str(tiny)]})
-        page.wait_for('!pendingAttachments().length')
-        assert page.eval('view.images.map(i => i.name)') == ['shot.png', 'tiny.png']
-        assert base64.b64decode(page.eval('view.images[1].data')) == tiny.read_bytes()
-        assert not page.exceptions
-    finally:
-        web.stop(httpd, model)

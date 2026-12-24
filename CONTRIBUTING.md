@@ -34,18 +34,17 @@ uv run pyflakes src tests
 uv run pytest -q
 ```
 
-Both checks must pass. For faster local feedback, run `uv run pytest -q --suite=core`; real-browser tests run with
-`uv run pytest -q --suite=browser --require-browser`. The default command still runs everything. See
-[CI checks and troubleshooting](docs/ci.md) for partitions, failure artifacts and the required PR check.
+Both checks must pass. See [CI checks and troubleshooting](docs/ci.md) for partitions, failure artifacts and the
+required PR check.
 
-Both suites must pass before merging code changes. In addition:
+Both checks must pass before merging code changes. In addition:
 
 - Add or update a test for any change in behaviour. Tests run offline against the scripted fake model APIs in
   `tests/`.
 - `src/freehand/runtime/` uses only the standard library and must import on Python 3.9.
 - Do not edit [CHANGELOG.md](CHANGELOG.md) in ordinary pull requests; maintainers update it at release time.
 - Keep a pull request to one change, and keep open pull requests to 2-3 at a time so reviews stay thorough.
-- For visual or interactive changes (CLI/TUI, web UI, desktop, HTML export), attach a before/after screenshot,
+- For visual or interactive changes (CLI/TUI, HTML export), attach a before/after screenshot,
   terminal snippet, or short recording in the pull request description.
 
 AI-assisted pull requests are welcome. Please test the change yourself, describe in plain language what changed and
@@ -58,9 +57,8 @@ loads [AGENTS.md](AGENTS.md), and disclose AI assistance in the pull request tem
 src/freehand/runtime/    stdlib-only agent loop (agent.py, providers.py, auth.py, run.sh); also runs in task containers
 src/freehand/cli.py      command line; ui.py the interactive session; tui.py the input area and pickers;
                          session.py sessions and first-message context; export.py the HTML export
-src/freehand/control.py  a session driven by a program; server.py and web/ the browser interface on top of it
+src/freehand/control.py  a session driven by a program; `freehand acp` drives one over stdio
 src/freehand/mcp.py      MCP client behind `freehand mcp`
-desktop/                 Electron shell around `freehand web`
 src/freehand/prompt.md   system prompt ({transcript_path} and {image_part} are filled in at startup)
 tests/                   offline tests against scripted fake model APIs
 ```
@@ -78,4 +76,4 @@ Security problems are not reported in issues: see [SECURITY.md](SECURITY.md).
 
 ## Releases
 
-See [the release checklist](docs/releasing.md) for mandatory checks, desktop dependency overrides and platform targets.
+See [the release checklist](docs/releasing.md) for the mandatory checks.

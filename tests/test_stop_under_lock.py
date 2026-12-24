@@ -15,7 +15,7 @@ from rich.console import Console
 
 from fakes import FakeResponses, call, say, transcript
 from repl_driver import wait_until
-from freehand import server, session, ui
+from freehand import control, session, ui
 from freehand.runtime.agent import Agent, SessionBusy
 
 
@@ -73,8 +73,7 @@ def test_a_turn_stopped_in_the_browser_cannot_replace_one_started_in_another_win
     try:
         session.save_setting("api_base", srv.url)
         session.set_trust(tmp_path, True)
-        hub = server.Hub(tmp_path)
-        c = hub.controller(session.create(tmp_path, interactive=True).name)
+        c = control.Controller(session.create(tmp_path, interactive=True), tmp_path)
         c.listeners.append(seen.append)
         other = Agent(c.dir)
         other.start()
@@ -118,8 +117,7 @@ def test_output_shared_between_turns_goes_after_what_another_window_did(tmp_path
 
 def test_output_is_not_shared_into_a_turn_another_window_is_running(tmp_path):
     session.set_trust(tmp_path, True)
-    hub = server.Hub(tmp_path)
-    c = hub.controller(session.create(tmp_path, interactive=True).name)
+    c = control.Controller(session.create(tmp_path, interactive=True), tmp_path)
     output = io.StringIO()
     app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path,
                          console=Console(file=output, width=160, force_terminal=False))

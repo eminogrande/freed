@@ -25,15 +25,6 @@ DEFAULT_MODEL = "gpt-6.1-sol"
 DEFAULT_MODELS = {providers.RESPONSES: DEFAULT_MODEL, providers.ANTHROPIC: "claude-opus-5-5", providers.CHAT: None}
 DEFAULT_CATALOG_URL = "https://models.dev/api.json"
 TRASHED_AT = ".trashed-at"
-# Appended to the system prompt in web and desktop sessions only, the interfaces that render Markdown images; the
-# terminal interface and headless runs keep prompt.md as the paper gives it.
-DISPLAY_NOTE = ("\n## Displaying images\n\n"
-                "In the web and desktop interfaces, show a local image in your reply with "
-                "`![description](path/to/image.png)`.\n"
-                "Paths can be absolute or relative to the working directory. Images must be in the working directory, "
-                "session directory,\n"
-                "or system temporary directory. Adding an image to your transcript lets you inspect it; it does not "
-                "display it in your\nreply.\n")
 # Appended to the system prompt in interactive sessions only; headless runs use prompt.md unchanged.
 INTERACTIVE_NOTE = ("\nThis is an interactive session with a person. A reply without a tool call ends your turn and is "
                     "shown to them; their next message continues the session.\n")
@@ -551,7 +542,7 @@ def new_config(cwd: Path, *, interactive: bool, overrides: dict[str, Any] | None
 
 
 def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | None = None,
-           project: bool = True, worktree: dict[str, Any] | None = None, web: bool = False) -> Path:
+           project: bool = True, worktree: dict[str, Any] | None = None) -> Path:
     sid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     d = sessions_dir() / sid
     d.mkdir(parents=True)
@@ -561,7 +552,6 @@ def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | N
         cwd = (auth.home() / "workspaces" / sid).resolve()
         cwd.mkdir(parents=True)
     prompt = PROMPT.read_text(encoding="utf-8")
-    prompt += DISPLAY_NOTE if web else ""
     (d / "prompt.md").write_text(prompt + (INTERACTIVE_NOTE if interactive else ""), encoding="utf-8", newline="\n")
     config = new_config(cwd, interactive=interactive, overrides=overrides)
     # Decided once, when the session starts: a folder the person has not said they trust keeps its AGENTS.md and
@@ -758,7 +748,7 @@ def session_lock_path(d: Path) -> Path:
 
 
 def trash(d: Path) -> Path:
-    """Take a session out of every list by moving it to trash/ under Freehand's home (as the web's delete does):
+    """Take a session out of every list by moving it to trash/ under Freehand's home:
     not deleted, so a mistake can be undone by moving it back. Refused while a turn runs in it elsewhere."""
     with locked(d):
         return _move_to_trash(d)
@@ -1092,8 +1082,8 @@ def context_block(cwd: Path, max_chars: int = 40000, project: bool = True,
 
 def own_command() -> str:
     """How a command the model runs reaches this Freehand: `freehand` when that name on PATH is this installation,
-    else this interpreter (a source checkout, or a PATH without the installation's directory). The desktop app's
-    bundled CLI is the program itself, not a Python that takes `-m`."""
+    else this interpreter (a source checkout, or a PATH without the installation's directory), or the executable
+    itself when frozen, which takes no `-m`."""
     import shlex
     import shutil
     import sys

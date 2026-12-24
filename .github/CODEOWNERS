@@ -7,5 +7,3 @@
 /install.sh @ClarenceStark
 /pyproject.toml @ClarenceStark
 /uv.lock @ClarenceStark
-/desktop/package.json @ClarenceStark
-/desktop/package-lock.json @ClarenceStark

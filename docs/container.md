@@ -76,5 +76,3 @@ The sessions, the folder's trust answer and `/undo` snapshots stay in the `freeh
   push. Push from your machine after reading what it did.
 - **Do not mount** your home directory, `~/.ssh`, `/var/run/docker.sock` or an SSH agent socket into the container:
   each of them hands back what the container takes away.
-- **`freehand web`** in a container listens on the container's own 127.0.0.1, which your browser cannot reach; use
-  the terminal interface there.

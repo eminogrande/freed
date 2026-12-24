@@ -55,9 +55,7 @@ DeepSeek Harness와 비교한 결과, 실행한 모든 설정에서 가장 높�
 
 ## 설치
 
-지원 플랫폼은 **macOS와 Linux**입니다. CLI와 웹 인터페이스는 WSL2의 Linux에서도 실행됩니다. 데스크톱 빌드는
-macOS(Apple Silicon 및 Intel)와 Linux(x64)를 대상으로 하며, 빌드에 관한 자세한 내용은
-[desktop/README.md](desktop/README.md)에 있습니다.
+지원 플랫폼은 **macOS와 Linux**입니다(WSL2의 Linux에서도 실행됩니다).
 
 macOS 또는 Linux에서는 다음 명령을 실행합니다.
 
@@ -87,41 +85,10 @@ cd your/project
 freehand                  # interactive session in this directory
 freehand -c               # continue the last session here
 freehand -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
-freehand web              # the same sessions in a browser window
 ```
 
 모든 명령, 키, 슬래시 명령, 설정은 [docs/usage.md](docs/usage.md)와 [docs/config.md](docs/config.md)에 정리되어
 있습니다.
-
-### 데스크톱 앱(베타)
-
-<p align="center">
-  <img src="docs/assets/desktop-demo.webp" width="900" alt="Freehand 데스크톱 앱이 애니메이션 로고와 함께 열립니다. textkit 프로젝트에서 보낸 요청은 'Add a word_count function to textkit.py, with tests.'입니다. GPT-6-astra는 코드를 읽고 함수와 테스트 일곱 개를 추가해 실행한 뒤, 테스트 12개가 모두 통과했다고 보고합니다.">
-  <br>
-  <sub>데스크톱 앱에서 실행되는 GPT-6-astra(앱 실행 시점부터 녹화). 모델이 작업한 22초를 2배속으로 재생합니다.</sub>
-</p>
-
-데스크톱 앱은 선택 사항입니다. 파일, 변경 사항, Git, 터미널이 대화 옆에 표시되며, 세션과 설정을 터미널과 공유하므로 한쪽에서 시작한 세션을 다른 쪽에서 이어갈 수 있습니다.
-
-서명되지 않은 미리 보기 설치 파일(macOS Apple Silicon `.dmg`/`.zip` 및 Linux `.AppImage`, `.deb`, `.rpm`)은
-[GitHub Releases](https://github.com/microsoft/FreeHand/releases)에서 다운로드할 수 있습니다. 서명 및 공증된 macOS
-빌드는 아직 배포되지 않았으므로, **Freehand.app**을 **Applications**로 옮긴 뒤 처음 실행하기 전에 터미널에서 다음 명령을 한 번 실행해 격리 속성을 해제하세요.
-
-```bash
-xattr -cr /Applications/Freehand.app
-```
-
-또는 소스에서 직접 빌드할 수도 있습니다. Node 22.12 이상과 [설치](#설치)에서 설치한
-`freehand`가 필요합니다.
-
-```bash
-git clone https://github.com/microsoft/FreeHand.git && cd FreeHand/desktop
-npm install
-npm run app        # builds desktop/dist/mac-arm64/Freehand.app; `npm start` runs it without building
-```
-
-로그인은 앱에서 하거나 `freehand login`으로 할 수 있습니다. 자세한 내용은 [desktop/README.md](desktop/README.md),
-[docs/web-ui.md](docs/web-ui.md), [docs/workbench.md](docs/workbench.md)에 있습니다.
 
 ## 핵심 아이디어
 
@@ -145,15 +112,15 @@ https://github.com/user-attachments/assets/ed6a45ba-9923-444d-b872-0a55e5368f16
 | 명령 실행 시간(실행) | 고정된 타임아웃과 폴링 간격 | 모델이 명령마다 타임아웃을 정하고, 작업을 백그라운드로 분리해 실행할 수도 있음 |
 | 컨텍스트에 남길 내용(메모리) | 고정 임계값에서의 자동 압축 | 모델이 실행 중에 자신의 컨텍스트를 직접 관리 |
 
-자동 압축도 선택 기능으로 제공되며 기본값은 꺼짐입니다. 원한다면 **Settings → Context** 또는 `config.json`에서
+자동 압축도 선택 기능으로 제공되며 기본값은 꺼짐입니다. 원한다면 `config.json`에서
 켤 수 있습니다. 자세한 내용은 [docs/config.md](docs/config.md#optional-context-compaction)를 참고하세요.
 구현은 [pi](https://github.com/badlogic/pi-mono)에서 가져와 수정했습니다.
 
 작업이 시작되기 전에 모델이 보는 것은 약 0.35K 토큰과 도구 하나뿐입니다. 매 턴이 끝난 뒤에는 자신의 미터기도 보게
 됩니다. 여기에는 컨텍스트 크기, 토큰 수(캐시된 비율 포함), 비용, 경과 시간이 표시됩니다.
 
-모델이 보는 부분은 의도적으로 이만큼 작게 유지합니다. 사람이 사용하는 부분은 모든 기능을 갖추고 있습니다. 데스크톱
-앱(베타), 브라우저 인터페이스(`freehand web`), 터미널 인터페이스를 제공하며, 스트리밍 Markdown, 중단, 세션 및 재개, 턴
+모델이 보는 부분은 의도적으로 이만큼 작게 유지합니다. 사람이 사용하는 부분은 모든 기능을 갖추고 있습니다. 터미널
+인터페이스를 제공하며, 스트리밍 Markdown, 중단, 세션 및 재개, 턴
 단위 실행 취소, 모델 전환, 비용 및 컨텍스트 표시, HTML 내보내기를 지원합니다.
 
 ## 결과
@@ -203,11 +170,10 @@ Freehand는 사용자의 권한으로 동작하는 로컬 도구입니다. 샌�
 - 명령은 사용자 본인의 계정으로 실행되며, 사용자의 파일, 네트워크, 자격 증명, 환경 변수를 그대로 사용합니다.
 - 신뢰할 수 없는 코드에는 컨테이너나 VM을 사용하십시오: [docs/container.md](docs/container.md).
 - 리포지토리 콘텐츠는 신뢰할 수 없는 입력입니다. `AGENTS.md`와 프로젝트 스킬은 사용자가 신뢰한 폴더에서만 로드됩니다.
-- 원격 분석 데이터를 수집하지 않습니다. Freehand는 사용자가 구성한 모델 서비스 및 MCP 서버와만 통신합니다(웹 및 데스크톱
-  인터페이스에서는 응답에 포함된 공개 웹 링크의 사이트 파비콘을 Google 파비콘 서비스에서 불러오기도 합니다. 자세한
+- 원격 분석 데이터를 수집하지 않습니다. Freehand는 사용자가 구성한 모델 서비스 및 MCP 서버와만 통신합니다. 자세한
   내용은 [docs/security.md](docs/security.md) 참조).
 
-실행 취소, 로컬 파일, 브라우저 인터페이스를 포함한 전체 보안 모델은 [docs/security.md](docs/security.md)에 설명되어
+실행 취소, 로컬 파일을 포함한 전체 보안 모델은 [docs/security.md](docs/security.md)에 설명되어
 있습니다. 취약성을 보고하려면 [SECURITY.md](SECURITY.md)를 참조하십시오.
 
 ## 개발

@@ -4,7 +4,7 @@ Freehand is a local tool that acts with your permissions. It has no sandbox and 
 boundary around Freehand, and inside it every decision is the model's.
 
 - **Commands run as you.** Every command the model runs can read and write any file your account can, use the
-  network, and use your credentials (SSH keys, git, cloud CLIs). Nothing asks first, in the terminal, the browser or a
+  network, and use your credentials (SSH keys, git, cloud CLIs). Nothing asks first, in the terminal or a
   headless run. A `pre_bash` hook in `~/.freehand/config.json` sees each command first and can
   refuse it.
 - **For code you do not trust, use a container or a VM.** [container.md](container.md) has a Dockerfile
@@ -36,19 +36,13 @@ boundary around Freehand, and inside it every decision is the model's.
   Commands run as you and can read these files.
   Sessions in `~/.freehand/sessions/` are plain text and contain everything the model saw, including any secret a
   command printed.
-- **The browser interface is local.** `freehand web` listens on 127.0.0.1 and answers only requests that carry the
-  token in the address it prints. Whoever has that address while it runs can run commands as you.
 - **MCP servers are yours.** They come from your own `config.json`, never automatically from a repository.
   A call runs with your permissions like any other command; tool results can contain secrets and become part of
   history.
 - **No telemetry.** Freehand sends no analytics or usage reports. Beyond the model service you configure and the MCP
-  servers you add, the only external requests are:
-  - in the web and desktop interfaces, public web links in replies load site favicons from Google's favicon service
-    (`https://www.google.com/s2/favicons`, sent with `no-referrer`; private/internal hosts, IP addresses and major code
-    hosts are never sent, and model brand icons are bundled locally);
+  servers you add, the only external request is:
   - `freehand models --sync`, when you run it, reads `model_catalog_url` (default `https://models.dev/api.json`; set it
-    to `null` in `config.json` to disable);
-  - installed desktop releases check GitHub Releases for updates (disabled in development builds).
+    to `null` in `config.json` to disable).
 - **Safety refusals stop the turn.** When a provider's safety classifier stops a response, nothing from that response
   is kept or run, and the request is not retried on another model.
 

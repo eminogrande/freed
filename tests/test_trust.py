@@ -12,7 +12,6 @@ from fakes import FakeResponses, call, load_runtime, make_session, say, transcri
 from freehand import cli, session
 from freehand.inputs import FileIndex
 from freehand.runtime import agent as runtime
-from freehand.server import Hub
 from freehand.snapshots import Snapshots
 
 
@@ -146,7 +145,6 @@ def test_looking_at_a_repository_does_not_run_its_fsmonitor(tmp_path):
     ran.unlink()
     assert session.git_root(work) == work.resolve()
     assert "a.txt" in FileIndex(work).list()
-    assert "a.txt" in Hub(work).files(work, "a")
     (tmp_path / "session").mkdir()
     snaps = Snapshots(tmp_path / "session", work)
     assert snaps.checkpoint("before") is not None

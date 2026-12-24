@@ -1,4 +1,4 @@
-"""Acquire the PTY in a fresh interpreter, not a preexec_fn inside the threaded web server."""
+"""Acquire the PTY in a fresh interpreter, not a preexec_fn inside the threaded process that runs the terminal."""
 from __future__ import annotations
 
 import os

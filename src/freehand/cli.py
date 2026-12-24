@@ -764,46 +764,6 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_web(args: argparse.Namespace) -> int:
-    """The interface in a browser window (or, with --json, for the desktop app that starts this)."""
-    from freehand import daemon, server
-    if args.daemon:
-        return daemon.serve(Path.cwd())
-    if args.background:
-        try:
-            print(json.dumps(daemon.ensure(Path.cwd())), flush=True)
-        except RuntimeError as exc:
-            print(str(exc), file=sys.stderr)
-            return 1
-        return 0
-    try:
-        httpd, hub = server.make_server(Path.cwd(), args.port)
-    except OSError as exc:
-        print(f"Could not listen on 127.0.0.1:{args.port} ({exc}).", file=sys.stderr)
-        return 1
-    url = server.address(httpd, hub)
-    if args.json:                                    # one line for the program that started us
-        print(json.dumps({"url": url, "version": __version__}), flush=True)
-    else:
-        print(f"Freehand {__version__} is at {url}\n"
-              "It answers this machine only, and only someone with this address. Ctrl-C stops it.", flush=True)
-        if not args.no_open:
-            import webbrowser
-            webbrowser.open(url)
-    try:
-        httpd.serve_forever()
-    except KeyboardInterrupt:
-        pass
-    finally:
-        for c in list(hub.controllers.values()):     # stop what is running so every transcript is left closed
-            c.interrupt()
-        for c in list(hub.controllers.values()):
-            if c.worker:
-                c.worker.join(15)
-        httpd.server_close()
-    return 0
-
-
 def _dir_bytes(path: Path) -> int:
     total = 0
     if not path.exists():
@@ -873,7 +833,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     row(prob is None, "credentials",
         "configured" if prob is None else "not configured — `freehand login openai` or set an API key")
     home = auth.home()
-    for fname in ("auth.json", "web.json"):
+    for fname in ("auth.json",):
         fp = home / fname
         if fp.exists():
             mode = stat.S_IMODE(fp.stat().st_mode)
@@ -888,7 +848,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             else shutil.which("wl-paste") or shutil.which("xclip") or "none")
     row(True, "tools", f"editor={editor}, clipboard={clip}, node={'yes' if shutil.which('node') else 'no'}")
     # 5. Disk usage under ~/.freehand
-    sizes = {name: _dir_bytes(home / name) for name in ("sessions", "trace", "snapshots", "trash", "web.log")}
+    sizes = {name: _dir_bytes(home / name) for name in ("sessions", "trace", "snapshots", "trash")}
     total = sum(sizes.values())
     parts = ", ".join(f"{k} {_fmt_bytes(v)}" for k, v in sizes.items() if v)
     detail = f"{_fmt_bytes(total)} ({parts})" if parts else "0 B (empty)"
@@ -983,10 +943,6 @@ def cmd_gc(args: argparse.Namespace) -> int:
             if not dry and shutil.which("git") and (repo / "HEAD").exists():
                 subprocess.run(["git", f"--git-dir={repo}", "gc", "--auto", "--quiet"],
                                capture_output=True, timeout=60)
-    # 5. Rotated web.log.*
-    for old_log in sorted(home.glob("web.log.*")):
-        remove(old_log, old_log.name)
-
     if actions:
         print("\n".join(actions))
         print(f"{'Would free' if dry else 'Freed'} {_fmt_bytes(freed)}.")
@@ -1123,16 +1079,6 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("arguments", nargs="?", default="{}")
     for x in (t, c):
         x.add_argument("--timeout", type=float, default=120.0, help="seconds to wait for the server (default 120)")
-    p = sub.add_parser("web", help="the interface in a browser window, served to this machine only")
-    p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)")
-    p.add_argument("--no-open", action="store_true", help="print the address instead of opening a browser")
-    p.add_argument("--background", action="store_true",
-                   help="for the desktop app: use the server running in the background, or start one that outlives "
-                        "the app, and print its address as one JSON line")
-    p.add_argument("--daemon", action="store_true", help=argparse.SUPPRESS)   # the background server itself
-    p.add_argument("--json", action="store_true", help="print the address as one JSON line and open nothing "
-                   "(what the desktop app uses)")
-    p.set_defaults(func=cmd_web)
     p = sub.add_parser("stats", help="token use: Freehand, and Codex and Claude Code from their local logs")
     p.add_argument("--days", type=float, default=7, help="period in days (default 7)")
     p.add_argument("--by-model", action="store_true", help="one row per tool and model")
@@ -1162,8 +1108,7 @@ def main(argv: list[str] | None = None) -> int:
         parser.error(f"give the task once: after -p, or as {first!r} without -p")
     from freehand import session
     try:
-        if args.command != "web":  # The browser's recovery panel must open even with a broken config.
-            session.read_settings()
+        session.read_settings()
     except session.SettingsError as exc:             # going on would mean the defaults, and writing over the file
         print(exc, file=sys.stderr)
         return 2

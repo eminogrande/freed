@@ -12,7 +12,7 @@ import pytest
 
 from fake_providers import FakeAnthropic, FakeChat, text
 from fakes import load_runtime, make_session, meta
-from freehand import cli, connections, server, session, ui
+from freehand import cli, connections, session, ui
 from freehand.runtime import auth, providers
 from freehand.workbench import WorkbenchError
 
@@ -204,10 +204,8 @@ def test_the_page_offers_vertex_without_a_key_and_its_connections_are_named_for_
         **vertex["config"], "api_base": vertex["address"].replace("{project}", "my-project")}})
     assert saved["ok"] and auth.Store().api_keys() == {}
     settings = session.load_settings()
-    assert settings["auth"] == "google" and server.Hub.current_service(settings) == "vertex"
+    assert settings["auth"] == "google"
     assert connections.label(settings) == "Google Vertex AI" and connections.credential(settings)["ready"]
-    rows = {r["id"]: r for r in server.Hub.credentials(server.Hub.__new__(server.Hub))}
-    assert rows["vertex"]["present"] and rows["vertex"]["source"] == "sign-in" and "vertex" not in server.KEYS
     with pytest.raises(WorkbenchError, match="Vertex AI"):
         connections.validate({"provider": providers.ANTHROPIC, "auth": "google",
                               "api_base": "https://api.anthropic.com"})

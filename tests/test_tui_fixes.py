@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import io
 import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import os
 import tempfile
 import threading
@@ -23,7 +24,7 @@ from prompt_toolkit.utils import get_cwidth
 from rich.console import Console
 from rich.text import Text
 
-from fakes import FakeResponses, call, say
+from fakes import FakeResponses, call, say, send_sse, stream_events
 from freehand import inputs, session, style, tui, ui
 from freehand.runtime import agent as runtime
 from repl_driver import Driver, wait_until
@@ -834,8 +835,44 @@ def test_leaving_says_the_tokens_and_the_cost(tmp_path):
     assert bye.startswith("Session saved · 1.0K in · 50 out") and "--resume" in bye
 
 
-def test_a_reply_stopped_midway_is_kept_for_the_model_as_in_the_browser(tmp_path):
-    from test_web_server_extras import Stalls
+class Stalls:
+    """A Responses API that streams the start of a reply and then waits; the next request is answered at once."""
+
+    def __init__(self):
+        self.requests, self.stop = [], threading.Event()
+        outer = self
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                outer.requests.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+                if len(outer.requests) > 1:
+                    send_sse(self, stream_events({"id": "r2", "status": "completed", "model": "fake",
+                                                  "output": [say("go on")], "usage": {}}))
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                for ev in ({"type": "response.created", "response": {"id": "r1", "output": []}},
+                           {"type": "response.output_text.delta", "output_index": 0, "delta": "Half of a "},
+                           {"type": "response.output_text.delta", "output_index": 0, "delta": "reply"}):
+                    self.wfile.write(f"event: {ev['type']}\ndata: {json.dumps(ev)}\n\n".encode())
+                self.wfile.flush()
+                outer.stop.wait(20)
+
+        self.httpd = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
+        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+
+    def close(self):
+        self.stop.set()
+        self.httpd.shutdown()
+        self.httpd.server_close()
+
+
+def test_a_reply_stopped_midway_is_kept_for_the_model(tmp_path):
     srv = Stalls()
     try:
         session.save_setting("api_base", srv.url)

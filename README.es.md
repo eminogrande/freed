@@ -57,9 +57,7 @@ modelo sabe tomarlas bien: con modelos menos potentes, los arneses tradicionales
 
 ## Instalación
 
-Plataformas compatibles: **macOS y Linux**. La CLI y la interfaz web también funcionan en Linux dentro de WSL2.
-La aplicación de escritorio se compila para macOS (Apple Silicon e Intel) y Linux (x64); consulta
-[desktop/README.md](desktop/README.md) para ver los detalles de compilación.
+Plataformas compatibles: **macOS y Linux** (también Linux dentro de WSL2).
 
 En macOS o Linux:
 
@@ -89,43 +87,10 @@ cd your/project
 freehand                  # interactive session in this directory
 freehand -c               # continue the last session here
 freehand -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
-freehand web              # the same sessions in a browser window
 ```
 
 Todos los comandos, teclas, comandos de barra diagonal y opciones de configuración se describen en
 [docs/usage.md](docs/usage.md) y [docs/config.md](docs/config.md).
-
-### Aplicación de escritorio (beta)
-
-<p align="center">
-  <img src="docs/assets/desktop-demo.webp" width="900" alt="La aplicación de escritorio de Freehand se abre con su logotipo animado. En el proyecto textkit, se envía la solicitud 'Add a word_count function to textkit.py, with tests.' GPT-6-astra lee el código, agrega la función y siete pruebas, las ejecuta e indica que las 12 pruebas pasan.">
-  <br>
-  <sub>GPT-6-astra en la aplicación de escritorio, desde el arranque. Los 22 segundos de trabajo del modelo se reproducen a velocidad 2×.</sub>
-</p>
-
-La aplicación de escritorio es opcional: los archivos, los cambios, Git y una terminal aparecen junto a la
-conversación, y comparte sus sesiones y su configuración con la interfaz de terminal.
-
-Los instaladores de vista previa sin firmar (macOS Apple Silicon `.dmg`/`.zip` y Linux `.AppImage`, `.deb` y `.rpm`)
-están disponibles en [GitHub Releases](https://github.com/microsoft/FreeHand/releases). Como todavía no hay
-compilaciones firmadas y notarizadas para macOS, arrastra **Freehand.app** a **Applications** y elimina el atributo
-de cuarentena una vez antes de abrirla:
-
-```bash
-xattr -cr /Applications/Freehand.app
-```
-
-También puedes compilarla desde el código fuente (Node 22.12 o posterior, y `freehand` instalado como se
-indica en [Instalación](#instalación)):
-
-```bash
-git clone https://github.com/microsoft/FreeHand.git && cd FreeHand/desktop
-npm install
-npm run app        # builds desktop/dist/mac-arm64/Freehand.app; `npm start` runs it without building
-```
-
-Inicia sesión desde la aplicación o con `freehand login`. Encontrarás más información en
-[desktop/README.md](desktop/README.md), [docs/web-ui.md](docs/web-ui.md) y [docs/workbench.md](docs/workbench.md).
 
 ## La idea
 
@@ -152,15 +117,15 @@ demás.**
 | Qué permanece en el contexto (memoria) | compactación automática con un umbral fijo | el modelo gestiona su propio contexto durante la ejecución |
 
 La compactación automática sigue disponible como opción y está desactivada por defecto. Si la prefieres,
-actívala en **Settings → Context** o en `config.json`;
+actívala en `config.json`;
 consulta [docs/config.md](docs/config.md#optional-context-compaction).
 Su implementación está adaptada de [pi](https://github.com/badlogic/pi-mono).
 
 Antes de que empiece la tarea, el modelo ve unos 0.35K tokens y una sola herramienta. Después de cada turno, también ve
 su propio medidor: tamaño del contexto, tokens (con la parte almacenada en caché), costo y tiempo transcurrido.
 
-La parte que ve el modelo se mantiene así de pequeña a propósito. La parte destinada a las personas es completa: la
-aplicación de escritorio (beta), una interfaz en el navegador (`freehand web`) y una interfaz de terminal, con Markdown
+La parte que ve el modelo se mantiene así de pequeña a propósito. La parte destinada a las personas es completa: una
+interfaz de terminal, con Markdown
 en streaming, interrupción, sesiones y reanudación, deshacer por turno, cambio de modelo, visualización del costo y del
 contexto, y exportación a HTML.
 
@@ -214,11 +179,10 @@ trazas el límite alrededor de Freehand y, dentro de él, todas las decisiones s
 - Para el código en el que no confíes, usa un contenedor o una máquina virtual: [docs/container.md](docs/container.md).
 - El contenido del repositorio es una entrada no confiable. `AGENTS.md` y las habilidades del proyecto solo se cargan en
   las carpetas que hayas marcado como de confianza.
-- Sin telemetría. Freehand solo se comunica con el servicio del modelo y con los servidores MCP que configures (en las
-  interfaces web y de escritorio, los enlaces web públicos de las respuestas también cargan los favicons de los sitios
-  desde el servicio de favicons de Google; consulta [docs/security.md](docs/security.md)).
+- Sin telemetría. Freehand solo se comunica con el servicio del modelo y con los servidores MCP que configures;
+  consulta [docs/security.md](docs/security.md).
 
-El modelo de seguridad completo, que abarca la función de deshacer, los archivos locales y la interfaz del navegador, se
+El modelo de seguridad completo, que abarca la función de deshacer y los archivos locales, se
 describe en [docs/security.md](docs/security.md). Para notificar una vulnerabilidad, consulta
 [SECURITY.md](SECURITY.md).
 
