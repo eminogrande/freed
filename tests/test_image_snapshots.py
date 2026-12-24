@@ -7,12 +7,10 @@ import json
 
 import pytest
 
-from fake_providers import FakeChat
-from fakes import FakeResponses, make_session, say, transcript
+from fakes import GIF, JPEG, PNG, WEBP, FakeRouter, make_session, say, transcript
 from freehand import session
 from freehand.runtime import providers
 from freehand.runtime.agent import Agent
-from test_anthropic_images import GIF, JPEG, PNG, WEBP
 
 
 def picture(url):
@@ -32,7 +30,7 @@ def sent_images(body):
 
 
 def test_snapshot_is_stable_across_edits_restarts_and_same_name_reuse(tmp_path):
-    srv = FakeChat([{"content": "ok"}] * 3)
+    srv = FakeRouter([[say("ok")]] * 3)
     try:
         h = make_session(tmp_path, srv.url, provider="openai-chat", auth="none")
         path = tmp_path / "work" / "screen shot.png"
@@ -59,7 +57,7 @@ def test_snapshot_is_stable_across_edits_restarts_and_same_name_reuse(tmp_path):
 
 
 def test_missing_or_invalid_image_does_not_remove_valid_neighbors(tmp_path):
-    srv = FakeResponses([[say("ok")]])
+    srv = FakeRouter([[say("ok")]])
     try:
         h = make_session(tmp_path, srv.url, auth="none")
         work = tmp_path / "work"
@@ -72,18 +70,18 @@ def test_missing_or_invalid_image_does_not_remove_valid_neighbors(tmp_path):
         agent.save_transcript()
         agent.save_meta()
         assert Agent(h).run() == 0
-        parts = srv.requests[0]["input"][0]["content"]
-        assert parts[0]["image_url"].startswith("data:image/png;base64,")
-        assert [p["type"] for p in parts] == ["input_image", "input_text", "input_text", "input_image"]
-        assert parts[3]["image_url"] == "https://example.test/ok.png"
+        parts = srv.requests[0]["messages"][1]["content"]
+        assert parts[0]["image_url"]["url"].startswith("data:image/png;base64,")
+        assert [p["type"] for p in parts] == ["image_url", "text", "text", "image_url"]
+        assert parts[3]["image_url"]["url"] == "https://example.test/ok.png"
     finally:
         srv.close()
 
 
-def test_fork_and_provider_switch_replay_the_same_snapshot(tmp_path):
+def test_a_fork_replays_the_same_snapshot(tmp_path):
     from freehand.runtime import imagefiles
 
-    d = session.create(tmp_path, interactive=True, overrides={"provider": providers.CHAT})
+    d = session.create(tmp_path, interactive=True)
     path = tmp_path / "plot.png"
     path.write_bytes(PNG)
     a = Agent(d)
@@ -95,16 +93,14 @@ def test_fork_and_provider_switch_replay_the_same_snapshot(tmp_path):
     branch = session.fork(d)
     other = Agent(branch)
     other.start()
-    for target in (providers.RESPONSES, providers.ANTHROPIC, providers.CHAT):
-        other.switch_api("demo", target)
-        wire = imagefiles.outgoing(other, target)
-        assert base64.b64encode(PNG).decode() in json.dumps(wire)
-        assert "base64" not in (branch / "transcript.json").read_text()
+    wire = imagefiles.outgoing(other, providers.CHAT)
+    assert base64.b64encode(PNG).decode() in json.dumps(wire)
+    assert "base64" not in (branch / "transcript.json").read_text()
 
 
 @pytest.mark.parametrize("bad", ["file://other-host/shot.png", "file:///etc/shot.png", "freehand-image:invalid"])
 def test_only_explicit_local_user_attachments_are_read(tmp_path, bad):
-    srv = FakeChat([{"content": "ok"}])
+    srv = FakeRouter([[say("ok")]])
     try:
         h = make_session(tmp_path, srv.url, provider="openai-chat", auth="none")
         add(h, picture(bad), {"type": "text", "text": "file:///tmp/text.png"})
@@ -121,7 +117,7 @@ def test_only_explicit_local_user_attachments_are_read(tmp_path, bad):
 
 
 def test_oversize_and_damaged_snapshots_are_not_sent(tmp_path):
-    srv = FakeChat([{"content": "ok"}] * 2)
+    srv = FakeRouter([[say("ok")]] * 2)
     try:
         h = make_session(tmp_path, srv.url, provider="openai-chat", auth="none", image_max_bytes=len(PNG))
         work = tmp_path / "work"
@@ -140,7 +136,7 @@ def test_oversize_and_damaged_snapshots_are_not_sent(tmp_path):
 
 
 def test_legacy_history_resolves_localhost_uri_before_first_request(tmp_path):
-    srv = FakeChat([{"content": "ok"}])
+    srv = FakeRouter([[say("ok")]])
     try:
         h = make_session(tmp_path, srv.url, provider="openai-chat", auth="none")
         path = tmp_path / "work" / "plot #1.png"
@@ -158,7 +154,7 @@ def test_legacy_history_resolves_localhost_uri_before_first_request(tmp_path):
                                      JPEG[:-2], GIF[:-1], WEBP[:-1]],
                          ids=["header", "png", "png-crc", "jpeg", "gif", "webp"])
 def test_damaged_local_image_is_not_frozen_or_sent_beside_a_valid_image(tmp_path, damaged):
-    srv = FakeChat([{"content": "ok"}] * 2)
+    srv = FakeRouter([[say("ok")]] * 2)
     try:
         h = make_session(tmp_path, srv.url, provider="openai-chat", auth="none")
         work = tmp_path / "work"
@@ -180,7 +176,7 @@ def test_damaged_local_image_is_not_frozen_or_sent_beside_a_valid_image(tmp_path
 
 
 def test_old_snapshot_of_an_incomplete_png_is_skipped_on_resume(tmp_path):
-    srv = FakeChat([{"content": "ok"}] * 2)
+    srv = FakeRouter([[say("ok")]] * 2)
     try:
         h = make_session(tmp_path, srv.url, provider="openai-chat", auth="none")
         # A previous version froze the incomplete image, so its digest still matches the file.

@@ -1,28 +1,6 @@
-"""Model providers: how the transcript is sent to an API and how the reply is added back to it.
-
-Each provider keeps the transcript in its own API's native format, so what the model edits in transcript.json is what
-is sent. The agent loop only uses this interface:
-
-  image_part                  what an image is called in this API's transcript format (fills {image_part} in the prompt)
-  user(parts)                 a user message from Responses-style parts (input_text / input_image)
-  note(text)                  a harness note or status line; add_note(agent, text) appends one where the API allows
-  tool_result(call_id, text)  the result of one tool call
-  digest(resp)                (items to append, tool calls, reply text) from a normalized response
-  open_calls(items)           call IDs that have no result yet (after an interrupt)
-  pair_calls(items, text)     give every call without a result an error result in place (after a crash); returns count
-  strip_images / strip_reasoning(items)   recoveries after the API rejects an image or a reasoning item
-  send(agent, token, kind)    one model call; returns the normalized response or raises
-
-A normalized response is a dict with "output" (provider-native output), "usage" in the Responses shape
-(input_tokens incl. cached, input_tokens_details.cached_tokens / cache_write_tokens, output_tokens), "status"
-("completed" or "incomplete"), "incomplete_details" and "model".
-
-Standard library only, except the Anthropic provider, which imports the official `anthropic` SDK when it is used.
-"""
+"""OpenAI-compatible Chat Completions with editable messages and normalized token usage."""
 from __future__ import annotations
 
-import base64
-import copy
 import hashlib
 import json
 import math
@@ -35,19 +13,16 @@ import urllib.parse
 import urllib.request
 import uuid
 from email.utils import parsedate_to_datetime
-from pathlib import Path
 from typing import Any, Callable, Iterator
 
 try:                                   # imported as freehand.runtime.providers
     from . import auth as _auth, imagefiles, osutil as _osutil
-    from .calltrace import mark_cache_points
 except ImportError:                    # run as a script (container mode)
     import auth as _auth  # noqa: E402
     import imagefiles  # noqa: E402
     import osutil as _osutil  # noqa: E402
-    from calltrace import mark_cache_points  # noqa: E402
 
-RESPONSES, ANTHROPIC, CHAT = "openai-responses", "anthropic", "openai-chat"
+CHAT = "openai-chat"
 
 
 class StreamFailure(Exception):
@@ -96,52 +71,6 @@ def iter_sse(lines: Any) -> Iterator[tuple[str | None, str]]:
             data.append(value)
     if data:
         yield event, "\n".join(data)
-
-
-class _ResponseItems:
-    """A replayed done event replaces the item at that index, within one response only."""
-
-    def __init__(self) -> None:
-        self.items: dict[tuple[int, bool], dict[str, Any]] = {}
-
-    def add(self, event: dict[str, Any]) -> None:
-        index = event.get("output_index")
-        # A missing index gives arrival order, not an identity that can replace an indexed item.
-        position = len(self.items) if index is None else int(index)
-        self.items[position, index is not None] = event["item"]
-
-    def finish(self, event: dict[str, Any]) -> dict[str, Any]:
-        final = dict(event.get("response") or {})
-        if self.items:
-            final["output"] = [self.items[key] for key in sorted(self.items, key=lambda k: k[0])]
-        return final
-
-
-def read_stream(lines: Any, listener: Callable[[str, dict[str, Any]], Any] | None = None) -> dict[str, Any]:
-    """Assemble a streamed Responses API call into the response object a non-streamed call returns.
-    Output items come from `response.output_item.done` (complete items, including encrypted reasoning); the final
-    `response.completed` (or `response.incomplete`) supplies status and usage. Anything else is a failure."""
-    items = _ResponseItems()
-    for event, data in iter_sse(lines):
-        if data.strip() == "[DONE]":
-            break
-        try:
-            d = json.loads(data)
-        except json.JSONDecodeError:
-            continue
-        kind = d.get("type") or event or ""
-        if listener:
-            listener(kind, d)
-        if kind == "response.output_item.done" and isinstance(d.get("item"), dict):
-            items.add(d)
-        elif kind in ("response.completed", "response.incomplete"):
-            return items.finish(d)
-        elif kind == "response.failed":
-            err = (d.get("response") or {}).get("error") or {}
-            raise StreamFailure(err.get("code"), json.dumps({"error": err}))
-        elif kind == "error":
-            raise StreamFailure(d.get("code") or (d.get("error") or {}).get("code"), data)
-    raise StreamInterrupted("the stream ended before response.completed")
 
 
 def check_json_reply(data: Any, complete: Callable[[dict[str, Any]], bool]) -> dict[str, Any]:
@@ -205,14 +134,6 @@ def stall_timeout(agent: Any) -> float:
 image_mime = imagefiles.image_mime
 
 
-def _data_url(url: str) -> tuple[str, str] | None:
-    """(media type, base64 data) from a data: URL."""
-    if not url.startswith("data:") or ";base64," not in url:
-        return None
-    head, data = url[5:].split(";base64,", 1)
-    return head, data
-
-
 def _text(parts: Any) -> str:
     if isinstance(parts, str):
         return parts
@@ -220,148 +141,6 @@ def _text(parts: Any) -> str:
 
 
 IMAGE_REMOVED = "[harness] an attached image was removed because the API rejected it as invalid image data]"
-
-
-# ----------------------------------------------------------------------------------------------------------------- #
-class Responses:
-    """OpenAI Responses API. The transcript is the `input` item list."""
-
-    name = RESPONSES
-    api_base = "https://api.openai.com/v1"
-    api_key_env = "OPENAI_API_KEY"
-    image_part = "an input_image part"
-
-    def user(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
-        return {"type": "message", "role": "user", "content": parts}
-
-    def note(self, text: str) -> dict[str, Any]:
-        return {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": text}]}
-
-    def add_note(self, agent: Any, text: str) -> None:
-        agent.items.append(self.note(text))
-
-    def pair_calls(self, items: list[dict[str, Any]], text: str) -> int:
-        """Each output goes after the run of calls and outputs its call belongs to."""
-        have = {it.get("call_id") for it in items if it.get("type") == "function_call_output"}
-        out: list[dict[str, Any]] = []
-        pending: list[Any] = []
-        added = 0
-        for it in items + [{}]:
-            if pending and it.get("type") not in ("function_call", "function_call_output"):
-                out += [{"type": "function_call_output", "call_id": c, "output": text} for c in pending]
-                added += len(pending)
-                pending = []
-            if it:
-                out.append(it)
-            if it.get("type") == "function_call" and it.get("call_id") not in have:
-                pending.append(it.get("call_id"))
-        items[:] = out
-        return added
-
-    def tool_result(self, call_id: str, output: str) -> dict[str, Any]:
-        return {"type": "function_call_output", "call_id": call_id, "output": output}
-
-    def digest(self, resp: dict[str, Any], keep_reasoning: bool = True) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
-        kept: list[dict[str, Any]] = []
-        text = ""
-        for it in resp.get("output") or []:
-            t = it.get("type")
-            if t == "reasoning":
-                if keep_reasoning and it.get("encrypted_content"):
-                    kept.append({k: it[k] for k in ("type", "id", "summary", "encrypted_content", "content") if k in it})
-            elif t == "message" and it.get("role") == "user":     # steered in mid-turn: the person's words
-                kept.append(it)
-            elif t == "message":
-                kept.append({"type": "message", "role": it.get("role", "assistant"), "id": it.get("id"),
-                             "content": it.get("content", [])})
-                text += _text(it.get("content"))
-            elif t == "function_call":
-                kept.append({k: it[k] for k in ("type", "id", "call_id", "name", "arguments") if k in it})
-            else:
-                kept.append(it)
-        calls = [{"call_id": it.get("call_id"), "name": it.get("name"), "arguments": it.get("arguments") or "{}"}
-                 for it in resp.get("output") or [] if it.get("type") == "function_call"]
-        return kept, calls, text
-
-    def open_calls(self, items: list[dict[str, Any]]) -> list[str]:
-        answered = {i.get("call_id") for i in items if i.get("type") == "function_call_output"}
-        return [i.get("call_id") for i in items if i.get("type") == "function_call" and i.get("call_id") not in answered]
-
-    def strip_images(self, items: list[dict[str, Any]]) -> int:
-        removed = 0
-        for it in items:
-            content = it.get("content")
-            if not isinstance(content, list):
-                continue
-            kept: list[dict[str, Any]] = []
-            for part in content:
-                if isinstance(part, dict) and part.get("type") == "input_image":
-                    removed += 1
-                    kept.append({"type": "input_text", "text": IMAGE_REMOVED})
-                else:
-                    kept.append(part)
-            it["content"] = kept
-        return removed
-
-    def strip_reasoning(self, items: list[dict[str, Any]]) -> int:
-        kept = [it for it in items if it.get("type") != "reasoning"]
-        removed = len(items) - len(kept)
-        items[:] = kept
-        return removed
-
-    # Output items go back without their IDs: with store=false nothing refers to them, and an
-    # upstream that pools connections rejects an ID minted on another connection
-    # ("input item ID does not belong to this connection", 2 of 6 replays of one request, 0 of 6 without IDs).
-    UNSENT_ID = ("message", "reasoning", "function_call")
-
-    @staticmethod
-    def sendable(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """What of the transcript can go out. With store=false a reasoning item verifies only by its encrypted content,
-        so one without it (cut off, or written by hand) would fail every later request; it stays in the transcript."""
-        return [it for it in items if not (isinstance(it, dict) and it.get("type") == "reasoning"
-                                           and not it.get("encrypted_content"))]
-
-    def body(self, agent: Any) -> dict[str, Any]:
-        cfg = agent.cfg
-        items = [{k: v for k, v in it.items() if k != "id"} if it.get("type") in self.UNSENT_ID and "id" in it else it
-                 for it in self.sendable(imagefiles.outgoing(agent, self.name))]
-        effort = cfg.get("reasoning_effort") or "medium"
-        body: dict[str, Any] = {
-            "model": deployment(cfg["model"], cfg.get("accounts")), "instructions": agent.prompt, "input": items, "tools": agent.tools,
-            "parallel_tool_calls": bool(cfg.get("parallel_tool_calls", True)),
-            "reasoning": {"effort": effort},
-            "store": False, "include": ["reasoning.encrypted_content"],
-            "stream": bool(cfg.get("stream", True)),
-        }
-        if cfg.get("service_tier") is not None:
-            body["service_tier"] = cfg["service_tier"]
-        if cfg.get("reasoning_summary"):
-            body["reasoning"]["summary"] = cfg["reasoning_summary"]
-        if cfg.get("prompt_cache_key", True):
-            body["prompt_cache_key"] = agent.meta["session_id"]
-        if cfg.get("max_output_tokens"):
-            body["max_output_tokens"] = int(cfg["max_output_tokens"])
-        return body
-
-    def send(self, agent: Any, token: str | None, kind: str) -> dict[str, Any]:
-        cfg = agent.cfg
-        body = self.body(agent)
-        headers = {"Content-Type": "application/json"}
-        if token:
-            headers["Authorization"] = f"Bearer {token}"
-        if cfg.get("prompt_cache_key", True):
-            # Session affinity. Without this header each call reached a different cache: 0 of 4 calls hit it on a
-            # 8K-token prefix; with it, 98% of the prefix was cached (2026-10-11, measured at OpenAI itself).
-            headers["session_id"] = str(uuid.UUID(agent.meta["session_id"]))
-        url = str(cfg["api_base"]).rstrip("/") + "/responses"
-        agent.sending(body, "input")
-        agent._last_transport = "http"
-        agent._response_started = False
-        out = _post(agent, url, headers, body, lambda resp: read_stream(resp, agent._on_stream))
-        # read_stream returns only a completed or incomplete response; a service that ignored "stream" (or a JSON
-        # route) answers with one object, which must be one too.
-        return check_json_reply(out, lambda d: d.get("status") in ("completed", "incomplete")
-                                and isinstance(d.get("output", []), list))
 
 
 def _abort_socket(sock: Any) -> None:
@@ -482,48 +261,8 @@ def _abortable_opener(tracker: _SocketTracker) -> urllib.request.OpenerDirector:
     return _auth.api_opener(track=tracker.track, check_cancel=getattr(tracker.agent, "_check_cancel", None))
 
 
-class _TrackedNetStream:
-    """Wraps an httpcore NetworkStream so raw and TLS-upgraded sockets are registered for cancel()."""
-
-    def __init__(self, inner: Any, track: Callable[[Any], Any]) -> None:
-        self._inner = inner
-        self._track = track
-        sock = getattr(inner, "_sock", None)
-        if sock is None and hasattr(inner, "get_extra_info"):
-            sock = inner.get_extra_info("socket")
-        track(sock)
-
-    def start_tls(self, *args: Any, **kwargs: Any) -> Any:
-        return _TrackedNetStream(self._inner.start_tls(*args, **kwargs), self._track)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._inner, name)
-
-
-def _hook_httpx_sockets(client: Any, tracker: _SocketTracker) -> None:
-    http_client = getattr(client, "_client", None)
-    if http_client is None:
-        return
-    transports = [getattr(http_client, "_transport", None)]
-    mounts = getattr(http_client, "_mounts", None)
-    if isinstance(mounts, dict):
-        transports.extend(mounts.values())
-    seen: set[int] = set()
-    for transport in transports:
-        backend = getattr(getattr(transport, "_pool", None), "_network_backend", None)
-        if backend is None or id(backend) in seen or not hasattr(backend, "connect_tcp"):
-            continue
-        seen.add(id(backend))
-        orig = backend.connect_tcp
-
-        def connect_tcp(*args: Any, _orig: Any = orig, **kwargs: Any) -> Any:
-            return _TrackedNetStream(_orig(*args, **kwargs), tracker.track)
-
-        backend.connect_tcp = connect_tcp
-
-
 def _post(agent: Any, url: str, headers: dict[str, str], body: dict[str, Any], read_stream: Any) -> dict[str, Any]:
-    """POST a JSON body; read a stream when one was asked for (a gateway may send no Content-Type), else JSON."""
+    """POST a JSON body; read a stream when one was asked for, else JSON."""
     req = urllib.request.Request(url, data=json.dumps(body).encode("utf-8"), method="POST", headers=headers)
     if not req.has_header("User-agent"):
         req.add_header("User-Agent", agent.user_agent)
@@ -701,14 +440,44 @@ def _chat_mark_anthropic_cache(messages: list[dict[str, Any]]) -> list[dict[str,
     return out
 
 
+def deployment(model: Any, accounts: Any) -> str:
+    """The name a request carries for *model*. *accounts* (config "accounts") maps a gateway prefix to one account
+    behind it; LiteLLM names that deployment <prefix without its dash>/<model>@<account>:
+    {"gw-": "team-a"} sends gw-gpt-6-astra as gw/gpt-6-astra@team-a. Everything else (display, price,
+    context window) keeps the configured name; a model under no listed prefix goes as it is."""
+    name = str(model or "")
+    for prefix, account in (accounts or {}).items() if isinstance(accounts, dict) else ():
+        if prefix and account and name.startswith(prefix) and len(name) > len(prefix):
+            return f"{prefix.rstrip('-')}/{name[len(prefix):]}@{account}"
+    return name
+
+
+def _plain(content: Any) -> str:
+    if isinstance(content, str):
+        return content
+    return "".join(str(p.get("text") or "") for p in content or []
+                   if isinstance(p, dict) and p.get("type") in ("text", "input_text", "output_text"))
+
+
 class Chat:
     """OpenAI-compatible Chat Completions (OpenRouter, Gemini, DeepSeek, Kimi, Qwen, vLLM, Ollama, ...). The transcript
     is the `messages` list without the system message, which comes from prompt.md."""
 
     name = CHAT
-    api_base = ""                 # no default: set api_base for the service you use
-    api_key_env = "OPENAI_API_KEY"
+    api_base = "https://auto.paymentrequired.com/v1"
+    api_key_env = "NURI_API_KEY"
     image_part = "an image_url part"
+
+    @staticmethod
+    def valid_image_source(source: Any) -> bool:
+        """Check the source schema, not the payload: existing API-native images must keep their bytes and URLs."""
+        if not isinstance(source, dict):
+            return False
+        if source.get("type") == "url":
+            return isinstance(source.get("url"), str) and bool(source["url"])
+        return (source.get("type") == "base64"
+                and source.get("media_type") in ("image/png", "image/jpeg", "image/gif", "image/webp")
+                and isinstance(source.get("data"), str) and bool(source["data"]))
 
     def user(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
         if all(p.get("type") == "input_text" for p in parts):
@@ -805,7 +574,7 @@ class Chat:
             if kind == "image":
                 source = block.get("source")
                 raw = None
-                if Anthropic.valid_image_source(source):
+                if Chat.valid_image_source(source):
                     raw = (source["url"] if source["type"] == "url" else
                            f"data:{source['media_type']};base64,{source['data']}")
             # Models sometimes paste an entire image block into its own image_url field.
@@ -873,7 +642,7 @@ class Chat:
     def send(self, agent: Any, token: str | None, kind: str) -> dict[str, Any]:
         if not agent.cfg.get("api_base"):
             raise HTTPStatusError(400, json.dumps({"error": {"message": "openai-chat needs api_base, e.g. "
-                                                             "https://openrouter.ai/api/v1"}}))
+                                                             "https://auto.paymentrequired.com/v1"}}))
         headers = {"Content-Type": "application/json"}
         if token:
             headers["Authorization"] = f"Bearer {token}"
@@ -926,8 +695,9 @@ class Chat:
             "output_tokens_details": {"reasoning_tokens": int(
                 (u.get("completion_tokens_details") or {}).get("reasoning_tokens") or 0)},
         }
-        if isinstance(u.get("cost"), (int, float)):
-            out["cost_usd"] = float(u["cost"])
+        cost = u.get("cost_usd", u.get("cost"))
+        if type(cost) in (int, float):
+            out["cost_usd"] = float(cost)
         return out
 
     def read_stream(self, lines: Any, agent: Any) -> dict[str, Any]:
@@ -1003,699 +773,19 @@ class Chat:
                 "refusal": {"type": "refusal"} if refused or finish == "content_filter" else None,
                 "incomplete_details": {"reason": "length"} if finish == "length" else None}
 
-# ----------------------------------------------------------------------------------------------------------------- #
-# Claude: adaptive thinking without block_binding (thinking blocks are kept with their signatures, and an edited
-# transcript keeps them as it keeps reasoning items on GPT), the model's maximum output, harness notes as
-# mid-conversation system messages, and prompt-cache breakpoints where the last requests ended. A response that a
-# safety classifier stops ends the turn (agent.handle_refusal); it is never retried on another model.
-MAX_TOKENS = 128000                    # max_output_tokens null = the model's maximum
-CACHE_BREAKPOINTS = 4                  # the API's limit per request, the top-level automatic breakpoint included
-# Models that take mid-conversation system messages; the others get harness notes as user text.
-SYSTEM_MESSAGES = ("claude-opus-5-5", "claude-opus-5", "claude-opus-4-8", "claude-sonnet-5-5", "claude-haiku-5-5",
-                   "claude-fable-5-2", "claude-fable-5-1", "claude-fable-5", "claude-mythos")
 
+PROVIDERS = {CHAT: Chat}
 
-def claude_name(model: Any) -> str:
-    """The Claude model name inside a gateway's (my-gateway-claude-opus-5-5 -> claude-opus-5-5)."""
-    name = str(model or "")
-    i = name.find("claude-")
-    return name[i:] if i >= 0 else name
-
-
-def deployment(model: Any, accounts: Any) -> str:
-    """The name a request carries for *model*. *accounts* (config "accounts") maps a gateway prefix to one account
-    behind it; LiteLLM names that deployment <prefix without its dash>/<model>@<account>:
-    {"gw-": "team-a"} sends gw-gpt-6-astra as gw/gpt-6-astra@team-a. Everything else (display, price,
-    context window) keeps the configured name; a model under no listed prefix goes as it is."""
-    name = str(model or "")
-    for prefix, account in (accounts or {}).items() if isinstance(accounts, dict) else ():
-        if prefix and account and name.startswith(prefix) and len(name) > len(prefix):
-            return f"{prefix.rstrip('-')}/{name[len(prefix):]}@{account}"
-    return name
-
-
-def takes_system(model: str) -> bool:
-    name = claude_name(model).lower()
-    return name.startswith(SYSTEM_MESSAGES) or bool(
-        re.match(r"^claude-(?:opus|sonnet|haiku|fable)-(?:[6-9]|\d{2,})", name)
-    )
-
-
-NO_ADAPTIVE_THINKING = ("claude-haiku-4-5", "claude-sonnet-4-5", "claude-opus-4-5", "claude-opus-4-1", "claude-opus-4-0",
-                        "claude-sonnet-4-0", "claude-3")
-
-
-VERTEX = re.compile(r"(?P<root>https?://[^/]+/v1)/projects/(?P<project>[^/]+)/locations/(?P<location>[^/]+)/?")
-
-
-def anthropic_client(api_key: str, base_url: str, max_retries: int = 0, timeout: float = 300,
-                     google: bool = False) -> Any:
-    """An SDK client. Loopback addresses (a local gateway, a test double) never go through a proxy: the SDK mounts the
-    system proxy for every host, and unlike urllib it ignores the macOS proxy exception list, so 127.0.0.1 would be
-    sent to the proxy. A mount of None is httpx's own "no proxy" rule (the same one NO_PROXY produces).
-
-    *google*: *api_key* is a Google access token and *base_url* a Vertex AI location
-    (https://aiplatform.googleapis.com/v1/projects/<project>/locations/<location>); the SDK's Vertex client puts
-    the model in the path and the API version in the body."""
-    import anthropic
-    kwargs: dict[str, Any] = {"base_url": base_url, "max_retries": max_retries, "timeout": timeout}
-    vertex = VERTEX.fullmatch(base_url) if google else None
-    if google and not vertex:
-        raise ValueError(f"{base_url} is not a Vertex AI address like "
-                         "https://aiplatform.googleapis.com/v1/projects/<project>/locations/global")
-    # The SDK normally follows redirects. Match the endpoint policy of the standard-library transport.
-    mounts = {}
-    if urllib.parse.urlsplit(base_url).hostname in ("127.0.0.1", "localhost", "::1"):
-        mounts = {"all://127.0.0.1": None, "all://localhost": None, "all://[::1]": None}
-    kwargs["http_client"] = anthropic.DefaultHttpxClient(follow_redirects=False, mounts=mounts)
-    if vertex:
-        return anthropic.AnthropicVertex(access_token=api_key, project_id=vertex["project"],
-                                         region=vertex["location"], **{**kwargs, "base_url": vertex["root"]})
-    return anthropic.Anthropic(api_key=api_key, **kwargs)
-
-
-class Anthropic:
-    """Claude through the Messages API, using the official `anthropic` SDK. The transcript is the `messages` list
-    (assistant turns are kept exactly as returned, thinking blocks and signatures included)."""
-
-    name = ANTHROPIC
-    api_base = "https://api.anthropic.com"
-    api_key_env = "ANTHROPIC_API_KEY"
-    image_part = "an image block"
-
-    def user(self, parts: list[dict[str, Any]]) -> dict[str, Any]:
-        content = []
-        for p in parts:
-            if p.get("type") == "input_image" and _data_url(str(p.get("image_url", ""))):
-                media, data = _data_url(str(p["image_url"]))  # type: ignore[misc]
-                content.append({"type": "image", "source": {"type": "base64", "media_type": media, "data": data}})
-            else:
-                content.append({"type": "text", "text": p.get("text", "")})
-        return {"role": "user", "content": content}
-
-    def note(self, text: str) -> dict[str, Any]:
-        # A text block after the tool results, earlier copies left in place: append-only, so later thinking stays valid.
-        return {"role": "user", "content": [{"type": "text", "text": text}]}
-
-    def add_note(self, agent: Any, text: str) -> None:
-        """A mid-conversation system message where the model takes one: only after a user message (one right after a
-        system message is merged into it). Anywhere else the note is user text."""
-        items = agent.items
-        last = items[-1] if items else {}
-        system = takes_system(agent.cfg["model"])
-        if system and last.get("role") == "system" and isinstance(last.get("content"), str):
-            last["content"] += "\n" + text
-        elif system and last.get("role") == "user":
-            items.append({"role": "system", "content": text})
-        else:
-            items.append(self.note(text))
-
-    def pair_calls(self, items: list[dict[str, Any]], text: str) -> int:
-        """Missing results go in a user message right after their assistant message. On the wire it is joined with
-        the results that follow (joined_results), and the API merges it with a user message after it, so the
-        tool_result blocks come first, as they must."""
-        missing = set(self.open_calls(items))
-        added = 0
-        i = 0
-        while i < len(items):
-            content = items[i].get("content")
-            ids = [b.get("id") for b in content if isinstance(b, dict) and b.get("type") == "tool_use"] \
-                if items[i].get("role") == "assistant" and isinstance(content, list) else []
-            blocks = [{"type": "tool_result", "tool_use_id": t, "content": text, "is_error": True}
-                      for t in ids if t in missing]
-            if blocks:
-                items.insert(i + 1, {"role": "user", "content": blocks})
-                added += len(blocks)
-                i += 1
-            i += 1
-        return added
-
-    @staticmethod
-    def cache_points(ends: list[int], messages: list[dict[str, Any]]) -> list[int]:
-        """Messages that get an explicit prompt-cache breakpoint: where each of the last three requests ended.
-
-        The top-level automatic breakpoint caches every request whole, but a read only finds an entry written at an
-        earlier breakpoint within about 20 blocks. When the transcript is edited near its end (the model swapping images
-        in and out through transcript.json), the last request's entry no longer matches and the edit is usually
-        further back than that, so the whole prefix would be written again at the cache-write price. A breakpoint
-        where each earlier request ended leaves an entry from before the edit. Breakpoints already in the transcript
-        count against the API's limit."""
-        def cacheable(m: dict[str, Any]) -> bool:
-            c = m.get("content")
-            if m.get("role") not in ("user", "assistant") or not isinstance(c, list) or not c:
-                return False
-            last = c[-1]
-            return (isinstance(last, dict) and last.get("type") not in ("thinking", "redacted_thinking")
-                    and not (last.get("type") == "text" and not last.get("text")) and "cache_control" not in last)
-        used = sum(1 for m in messages if isinstance(m.get("content"), list)
-                   for b in m["content"] if isinstance(b, dict) and "cache_control" in b)
-        points: list[int] = []
-        for end in sorted(set(ends), reverse=True):
-            if len(points) >= CACHE_BREAKPOINTS - 1 - used:
-                break
-            i = min(end - 1, len(messages) - 2)       # the final message has the automatic breakpoint
-            while i >= 0 and not cacheable(messages[i]):
-                i -= 1
-            if i >= 0 and i not in points:
-                points.append(i)
-        return sorted(points)
-
-    def tool_result(self, call_id: str, output: str) -> dict[str, Any]:
-        return {"role": "user", "content": [{"type": "tool_result", "tool_use_id": call_id, "content": output}]}
-
-    @staticmethod
-    def clean_block(block: dict[str, Any]) -> dict[str, Any]:
-        return {k: v for k, v in block.items() if v is not None}
-
-    def digest(self, resp: dict[str, Any], keep_reasoning: bool = True) -> tuple[list[dict[str, Any]], list[dict[str, Any]], str]:
-        blocks = [self.clean_block(b) for b in resp.get("output") or []
-                  if keep_reasoning or b.get("type") not in ("thinking", "redacted_thinking")]
-        text = "".join(b.get("text", "") for b in blocks if b.get("type") == "text")
-        calls = []
-        cut = resp.get("stop_reason") in ("max_tokens", "refusal")
-        for b in blocks:
-            if b.get("type") == "tool_use":
-                calls.append({"call_id": b.get("id"), "name": b.get("name"), "arguments": json.dumps(b.get("input")),
-                              "invalid": "the response was cut off before this call was complete; it was not run"
-                              if cut else None})
-        return ([{"role": "assistant", "content": blocks}] if blocks else []), calls, text
-
-    def open_calls(self, items: list[dict[str, Any]]) -> list[str]:
-        answered = {b.get("tool_use_id") for i in items if i.get("role") == "user" and isinstance(i.get("content"), list)
-                    for b in i["content"] if isinstance(b, dict) and b.get("type") == "tool_result"}
-        return [b.get("id") for i in items if i.get("role") == "assistant" and isinstance(i.get("content"), list)
-                for b in i["content"] if isinstance(b, dict) and b.get("type") == "tool_use" and b.get("id") not in answered]
-
-    def strip_images(self, items: list[dict[str, Any]]) -> int:
-        removed = 0
-
-        def clean(content: list[Any]) -> list[Any]:
-            nonlocal removed
-            out = []
-            for b in content:
-                if isinstance(b, dict) and b.get("type") == "image":
-                    removed += 1
-                    out.append({"type": "text", "text": IMAGE_REMOVED})
-                elif isinstance(b, dict) and b.get("type") == "tool_result" and isinstance(b.get("content"), list):
-                    out.append({**b, "content": clean(b["content"])})
-                else:
-                    out.append(b)
-            return out
-
-        for it in items:
-            if isinstance(it.get("content"), list):
-                it["content"] = clean(it["content"])
-        return removed
-
-    def strip_reasoning(self, items: list[dict[str, Any]]) -> int:
-        removed = 0
-        for it in items:
-            if it.get("role") == "assistant" and isinstance(it.get("content"), list):
-                kept = [b for b in it["content"] if not (isinstance(b, dict) and b.get("type") in ("thinking", "redacted_thinking"))]
-                removed += len(it["content"]) - len(kept)
-                it["content"] = kept
-        return removed
-
-    @staticmethod
-    def sendable(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """What of the transcript can go out; the transcript itself keeps everything. The API rejects a thinking block
-        without its signature (a reply cut off mid-thinking), redacted thinking without data and an empty text block,
-        and a message left with no content; any of them would fail every later request of the session."""
-        def ok(b: Any) -> bool:
-            if not isinstance(b, dict):
-                return True
-            kind = b.get("type")
-            if kind == "thinking":
-                return bool(b.get("signature"))
-            if kind == "redacted_thinking":
-                return bool(b.get("data"))
-            if kind == "text":
-                return bool(b.get("text"))
-            return True
-        out = []
-        for m in items:
-            c = m.get("content")
-            if isinstance(c, list):
-                kept = [b for b in c if ok(b)]
-                if not kept:
-                    continue
-                m = m if len(kept) == len(c) else {**m, "content": kept}
-            elif not c:
-                continue
-            out.append(m)
-        return out
-
-    @staticmethod
-    def joined_results(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        """Consecutive user messages made only of tool results go out as one; the transcript keeps one per result.
-        Anthropic's API joins them itself. An Anthropic-compatible endpoint that does not finds the later results of
-        parallel calls missing from the message after the calls and refuses every request of the session."""
-        def results(m: dict[str, Any]) -> bool:
-            c = m.get("content")
-            return (m.get("role") == "user" and isinstance(c, list) and bool(c)
-                    and all(isinstance(b, dict) and b.get("type") == "tool_result" for b in c))
-        out: list[dict[str, Any]] = []
-        for m in messages:
-            if out and results(m) and results(out[-1]):
-                out[-1] = {**out[-1], "content": out[-1]["content"] + m["content"]}
-            else:
-                out.append(m)
-        return out
-
-    def tools(self, specs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-        # Streamed requests: tool inputs (patches can be long) stream as generated; they are validated before running.
-        return [{"name": t["name"], "description": t["description"], "input_schema": t["parameters"],
-                 "eager_input_streaming": True} for t in specs]
-
-    @staticmethod
-    def valid_image_source(source: Any) -> bool:
-        """Check the source schema, not the payload: existing API-native images must keep their bytes and URLs."""
-        if not isinstance(source, dict):
-            return False
-        if source.get("type") == "url":
-            return isinstance(source.get("url"), str) and bool(source["url"])
-        return (source.get("type") == "base64"
-                and source.get("media_type") in ("image/png", "image/jpeg", "image/gif", "image/webp")
-                and isinstance(source.get("data"), str) and bool(source["data"]))
-
-    def materialize_images(self, items: list[dict[str, Any]], workdir: str) -> list[dict[str, Any]]:
-        """Resolve local image blocks only on the wire, so a bad attachment cannot poison later turns."""
-        def image(block: dict[str, Any]) -> dict[str, Any]:
-            if self.valid_image_source(block.get("source")):
-                return block
-            cache = {"cache_control": block["cache_control"]} if "cache_control" in block else {}
-
-            def unavailable(reason: str) -> dict[str, Any]:
-                return {"type": "text", "text": "[harness] image not sent: " + reason, **cache}
-
-            raw = block.get("path")
-            if not isinstance(raw, str) or not raw:
-                return unavailable("missing or invalid source and no local image path.")
-            try:
-                data = imagefiles.local_data(raw, Path(workdir))
-                mime = image_mime(data)
-            except (OSError, ValueError, RuntimeError) as exc:
-                return unavailable(str(exc))
-            return {"type": "image", "source": {"type": "base64", "media_type": mime,
-                                               "data": base64.b64encode(data).decode("ascii")}, **cache}
-
-        def content(blocks: list[Any]) -> list[Any]:
-            out = []
-            for b in blocks:
-                if isinstance(b, dict) and b.get("type") == "image":
-                    out.append(image(b))
-                elif isinstance(b, dict) and b.get("type") == "tool_result" and isinstance(b.get("content"), list):
-                    out.append({**b, "content": content(b["content"])})
-                else:
-                    out.append(b)
-            return out
-
-        return [{**m, "content": content(m["content"])} if isinstance(m.get("content"), list) else m for m in items]
-
-    def params(self, agent: Any) -> dict[str, Any]:
-        cfg = agent.cfg
-        model = cfg["model"]
-        old = claude_name(model).startswith(NO_ADAPTIVE_THINKING)
-        max_tokens = int(cfg.get("max_output_tokens") or (64000 if old else MAX_TOKENS))
-        messages = self.materialize_images(self.joined_results(self.sendable(imagefiles.outgoing(agent, self.name))),
-                                           cfg.get("workdir") or "/app")
-        system = takes_system(model)
-        # A system message must precede an assistant message or end the list. One that does not (the person's next
-        # message, or an item the model appended to its transcript, follows it), and every one on a model that takes
-        # none, goes as user text on the wire; the transcript keeps it as it is.
-        messages = [dict(m, role="user") if m.get("role") == "system" and not (
-            system and (i + 1 == len(messages) or messages[i + 1].get("role") == "assistant")) else m
-            for i, m in enumerate(messages)]
-        params: dict[str, Any] = {
-            "model": deployment(model, cfg.get("accounts")), "max_tokens": max_tokens, "system": agent.prompt, "messages": messages,
-            "tools": self.tools(agent.tools), "cache_control": {"type": "ephemeral"},
-        }
-        effort = str(cfg.get("reasoning_effort") or "medium")
-        if not old and effort in ("none", "off"):    # Claude has no "none" effort: thinking is turned off instead
-            params["thinking"] = {"type": "disabled"}
-        elif not old:
-            thinking: dict[str, Any] = {"type": "adaptive"}
-            if cfg.get("reasoning_summary"):
-                thinking["display"] = "summarized"
-            params["thinking"] = thinking
-            params["output_config"] = {"effort": effort}
-        if not cfg.get("parallel_tool_calls", True):
-            params["tool_choice"] = {"type": "auto", "disable_parallel_tool_use": True}
-        return params
-
-    def send(self, agent: Any, token: str | None, kind: str) -> dict[str, Any]:
-        try:
-            import anthropic
-        except ImportError:
-            raise HTTPStatusError(400, json.dumps({"error": {"message": "the Anthropic provider needs the anthropic "
-                                                             "package: pip install anthropic"}})) from None
-        if not token:
-            env = key_env(agent.cfg, self)
-            need = f"set {env}" if env else 'name the variable that holds the key for this address ("api_key_env")'
-            raise HTTPStatusError(401, json.dumps({"error": {"type": "authentication_error", "message": need}}))
-        client = anthropic_client(token, str(agent.cfg.get("api_base") or self.api_base),
-                                  timeout=response_timeout(agent), google=agent.cfg.get("auth") == "google")
-        params = self.params(agent)
-        points = self.cache_points(agent.request_ends, params["messages"])
-        agent.sending(params, "messages", points)  # the SDK's own serialization may differ from json.dumps(params)
-        wire = {**params, "messages": mark_cache_points(params["messages"], points)} if points else params
-        try:
-            with _SocketTracker(agent) as tracker:
-                _hook_httpx_sockets(client, tracker)
-                started = time.monotonic()  # generation time counts against the cache lifetime
-                with client.beta.messages.stream(**wire) as stream:
-                    agent._response_started = True
-                    agent._resp = stream
-                    try:
-                        kinds: dict[int, str] = {}
-                        # The SDK drops ping events and SSE comments, so only reply events reach this loop.
-                        with _StallWatch(tracker, stall_timeout(agent)) as watch:
-                            for event in stream:
-                                watch.data()
-                                self.relay(agent, event, kinds)
-                            watch.ended()
-                        msg = stream.get_final_message()
-                    finally:
-                        agent._resp = None
-        except anthropic.APIStatusError as exc:
-            if 300 <= exc.status_code < 400:
-                raise HTTPStatusError(exc.status_code, _REDIRECT_ERROR) from None
-            body = json.dumps(exc.body) if isinstance(exc.body, (dict, list)) else str(exc.body or exc.message)
-            raise HTTPStatusError(exc.status_code, body, _retry_after(getattr(exc.response, "headers", None))) from None
-        except anthropic.APITimeoutError:
-            agent._check_cancel()
-            raise TimeoutError("the Anthropic API timed out") from None
-        except anthropic.APIConnectionError as exc:
-            agent._check_cancel()
-            cause = f" ({exc.__cause__})" if exc.__cause__ else ""     # "Connection refused" is said only there
-            raise ConnectionError(f"Anthropic API connection failed: {exc}{cause}") from None
-        except Exception:
-            agent._check_cancel()                 # a stream closed by cancel() surfaces as some transport error
-            raise
-        finally:
-            try:
-                client.close()
-            except Exception:  # noqa: BLE001
-                pass
-        data = msg.to_dict()
-        if not data.get("stop_reason"):
-            # The SDK assembles whatever arrived: a stream cut before message_delta/message_stop (a dropped connection,
-            # a proxy that closes cleanly on an upstream failure) yields a message with no stop reason, often a thinking
-            # block without its signature. It is not a reply; retry rather than keep it.
-            agent._check_cancel()
-            raise StreamInterrupted("the stream ended before message_stop (no stop_reason)")
-        agent.request_ends = (agent.request_ends + [len(params["messages"])])[-3:]
-        u = self.usage(data)
-        stop = data.get("stop_reason")
-        agent._last_wire = None
-        if stop == "tool_use" and agent.cfg.get("cache_keepalive_s") and not agent._keepalive_off:
-            tokens = u["input_tokens_details"]
-            agent._last_cache_tokens = tokens["cached_tokens"] + tokens["cache_write_tokens"]
-            if agent._last_cache_tokens:
-                # The transcript can change after the call. A different prefix would pay for a new write.
-                agent._last_wire = copy.deepcopy(wire)
-                agent._cache_t0 = started
-        details = {"reason": stop, **({"stop_details": data["stop_details"]} if data.get("stop_details") else {})}
-        return {"output": data.get("content") or [], "model": data.get("model"), "stop_reason": stop,
-                "status": "incomplete" if stop in ("max_tokens", "model_context_window_exceeded") else "completed",
-                "incomplete_details": details if stop in ("max_tokens", "refusal", "model_context_window_exceeded")
-                else None,
-                "refusal": (data.get("stop_details") or {"type": "refusal"}) if stop == "refusal" else None,
-                "input_transformations": data.get("input_transformations"), "usage": u}
-
-    @staticmethod
-    def usage(data: dict[str, Any]) -> dict[str, Any]:
-        u = data.get("usage") or {}
-        read, written = int(u.get("cache_read_input_tokens") or 0), int(u.get("cache_creation_input_tokens") or 0)
-        return {"input_tokens": int(u.get("input_tokens") or 0) + read + written,
-                "input_tokens_details": {"cached_tokens": read, "cache_write_tokens": written},
-                "output_tokens": int(u.get("output_tokens") or 0), "output_tokens_details": {"reasoning_tokens": 0}}
-
-    def keepalive(self, agent: Any, token: str, wire: dict[str, Any], tracker: _SocketTracker) -> dict[str, Any]:
-        # The zero-output Messages API is non-streaming. Never fall back to generating a reply.
-        url = str(agent.cfg.get("api_base") or self.api_base)
-        google = agent.cfg.get("auth") == "google"
-        with anthropic_client(token, url, timeout=min(response_timeout(agent), 30), google=google) as client:
-            _hook_httpx_sockets(client, tracker)
-            msg = client.beta.messages.create(**{**wire, "max_tokens": 0})
-            return self.usage(msg.to_dict())
-
-    @staticmethod
-    def relay(agent: Any, event: Any, kinds: dict[int, str]) -> None:
-        """Pass streamed events on in the Responses event names the display understands."""
-        t = getattr(event, "type", "")
-        if t == "content_block_start":
-            kinds[event.index] = event.content_block.type
-            if event.content_block.type == "thinking":
-                agent._on_stream("response.reasoning_summary_part.added", {})
-        elif t == "content_block_delta":
-            d = event.delta
-            if d.type == "text_delta":
-                agent._on_stream("response.output_text.delta", {"delta": d.text})
-            elif d.type == "thinking_delta":
-                agent._on_stream("response.reasoning_summary_text.delta", {"delta": d.thinking})
-            else:
-                agent._check_cancel()
-        elif t == "content_block_stop":
-            kind = kinds.get(event.index)
-            agent._on_stream("response.reasoning_summary_part.done" if kind == "thinking"
-                             else "response.output_item.done", {})
-        elif t == "message_stop":
-            agent._on_stream("response.completed", {})
-        else:
-            agent._check_cancel()
-
-PROVIDERS = {RESPONSES: Responses, CHAT: Chat, ANTHROPIC: Anthropic}
-
-
-# ---- switching APIs mid-session (/model across Responses, Anthropic Messages and Chat Completions) ----------------- #
-FORMAT_NAMES = {RESPONSES: "OpenAI Responses", ANTHROPIC: "Anthropic Messages", CHAT: "Chat Completions"}
-_OTHER_URL_IMAGE = "[harness] an image that was not inline data was left out when the transcript changed format"
-_ANTHROPIC_TOOL_ID = re.compile(r"^[a-zA-Z0-9_-]{1,64}$")
-
-
-def _anthropic_id(raw: Any, mapping: dict[str, str]) -> str:
-    """Anthropic rejects tool_use IDs outside `^[a-zA-Z0-9_-]{1,64}$` (Responses IDs may have `|` or >64 chars)."""
-    s = str(raw or "")
-    if s in mapping:
-        return mapping[s]
-    if _ANTHROPIC_TOOL_ID.match(s) and s not in mapping.values():
-        mapping[s] = s
-        return s
-    stem = re.sub(r"[^a-zA-Z0-9_-]", "_", s)[:48].strip("_") or "call"
-    cand = f"{stem}_{hashlib.sha256(s.encode('utf-8')).hexdigest()[:12]}"[:64]
-    mapping[s] = cand
-    return cand
-
-
-def _plain(content: Any) -> str:
-    if isinstance(content, str):
-        return content
-    return "".join(str(p.get("text") or "") for p in content or []
-                   if isinstance(p, dict) and p.get("type") in ("text", "input_text", "output_text"))
-
-
-def _anthropic_parts(content: Any) -> list[dict[str, Any]]:
-    if isinstance(content, str):
-        return [{"type": "text", "text": content}] if content else []
-    out: list[dict[str, Any]] = []
-    for p in content or []:
-        t = p.get("type") if isinstance(p, dict) else None
-        if t in ("input_text", "output_text", "text") and p.get("text"):
-            out.append({"type": "text", "text": p["text"]})
-        elif t == "refusal" and p.get("refusal"):
-            out.append({"type": "text", "text": p["refusal"]})
-        elif t in ("input_image", "image_url"):
-            raw_url = p.get("image_url")
-            url = raw_url.get("url") if isinstance(raw_url, dict) else raw_url
-            if isinstance(url, str) and url.startswith(imagefiles.PREFIX):
-                out.append({"type": "image", "source": {"type": "url", "url": url}})
-                continue
-            data = _data_url(str(url or ""))
-            out.append({"type": "image", "source": {"type": "base64", "media_type": data[0], "data": data[1]}}
-                       if data else {"type": "text", "text": _OTHER_URL_IMAGE})
-    return out
-
-
-def to_anthropic(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """A Responses transcript as Messages API messages. Encrypted reasoning only works for the model that wrote it,
-    so it is left out; calls and their outputs become tool_use / tool_result blocks with valid IDs."""
-    out: list[dict[str, Any]] = []
-    id_map: dict[str, str] = {}
-
-    def push(role: str, blocks: list[dict[str, Any]]) -> None:
-        if not blocks:
-            return
-        if role == "assistant" and out and out[-1]["role"] == "assistant":
-            out[-1]["content"].extend(blocks)
-        else:
-            out.append({"role": role, "content": list(blocks)})
-
-    for it in items:
-        t, role = it.get("type"), it.get("role")
-        if t == "function_call":
-            try:
-                inp = json.loads(it.get("arguments") or "{}")
-            except ValueError:
-                inp = {}
-            push("assistant", [{"type": "tool_use", "id": _anthropic_id(it.get("call_id"), id_map),
-                                "name": it.get("name"), "input": inp if isinstance(inp, dict) else {}}])
-        elif t == "function_call_output":
-            o = it.get("output")
-            push("user", [{"type": "tool_result", "tool_use_id": _anthropic_id(it.get("call_id"), id_map),
-                           "content": o if isinstance(o, str) else (_anthropic_parts(o) or "")}])
-        elif t == "reasoning":
-            continue
-        elif role in ("developer", "system"):
-            out.append({"role": "system", "content": _plain(it.get("content"))})
-        elif role in ("user", "assistant"):
-            push(role, _anthropic_parts(it.get("content")))
-    return out
-
-
-def _responses_parts(blocks: list[Any]) -> list[dict[str, Any]]:
-    out: list[dict[str, Any]] = []
-    for b in blocks:
-        t = b.get("type") if isinstance(b, dict) else None
-        if t in ("text", "input_text", "output_text") and b.get("text"):
-            out.append({"type": "input_text", "text": b["text"]})
-        elif t == "image":
-            src = b.get("source") or {}
-            if src.get("type") == "url" and str(src.get("url")).startswith(imagefiles.PREFIX):
-                out.append({"type": "input_image", "image_url": src["url"]})
-                continue
-            out.append({"type": "input_image", "image_url": f"data:{src.get('media_type')};base64,{src.get('data')}"}
-                       if src.get("type") == "base64" else {"type": "input_text", "text": _OTHER_URL_IMAGE})
-        elif t == "image_url":
-            raw_url = b.get("image_url")
-            url = raw_url.get("url") if isinstance(raw_url, dict) else raw_url
-            if url:
-                out.append({"type": "input_image", "image_url": str(url)})
-        elif t == "input_image" and b.get("image_url"):
-            out.append({"type": "input_image", "image_url": str(b["image_url"])})
-    return out
-
-
-def to_responses(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """A Messages API transcript as Responses items. Thinking blocks only verify for the model that wrote them, so
-    they are left out; an image inside a tool result follows the output as a user message."""
-    out: list[dict[str, Any]] = []
-    for it in items:
-        role, c = it.get("role"), it.get("content")
-        if role == "system":
-            out.append({"type": "message", "role": "developer", "content": [{"type": "input_text", "text": _plain(c)}]})
-            continue
-        blocks = [{"type": "text", "text": c}] if isinstance(c, str) else [b for b in c or [] if isinstance(b, dict)]
-        if role == "assistant":
-            texts: list[dict[str, Any]] = []
-            for b in blocks:
-                if b.get("type") == "text" and b.get("text"):
-                    texts.append({"type": "output_text", "text": b["text"]})
-                elif b.get("type") == "tool_use":
-                    if texts:
-                        out.append({"type": "message", "role": "assistant", "content": texts})
-                        texts = []
-                    out.append({"type": "function_call", "call_id": b.get("id"), "name": b.get("name"),
-                                "arguments": json.dumps(b.get("input") or {})})
-            if texts:
-                out.append({"type": "message", "role": "assistant", "content": texts})
-        elif role == "user":
-            parts: list[dict[str, Any]] = []
-            for b in blocks:
-                if b.get("type") == "tool_result":
-                    rc = b.get("content")
-                    sub = _responses_parts(rc) if isinstance(rc, list) else []
-                    text = _plain(rc) if isinstance(rc, list) else str(rc or "")
-                    out.append({"type": "function_call_output", "call_id": b.get("tool_use_id"), "output": text})
-                    images = [p for p in sub if p["type"] == "input_image"]
-                    if images:
-                        out.append({"type": "message", "role": "user", "content": images})
-                else:
-                    parts += _responses_parts([b])
-            if parts:
-                out.append({"type": "message", "role": "user", "content": parts})
-    return out
-
-
-def responses_to_chat(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """A Responses transcript as Chat Completions messages. Encrypted reasoning is dropped."""
-    out: list[dict[str, Any]] = []
-    chat = Chat()
-    for it in items:
-        t, role = it.get("type"), it.get("role")
-        if t == "reasoning":
-            continue
-        if t == "function_call":
-            call = {"id": it.get("call_id"), "type": "function",
-                    "function": {"name": it.get("name") or "", "arguments": it.get("arguments") or "{}"}}
-            if out and out[-1].get("role") == "assistant":
-                out[-1].setdefault("tool_calls", []).append(call)
-            else:
-                out.append({"role": "assistant", "content": "", "tool_calls": [call]})
-        elif t == "function_call_output":
-            o = it.get("output")
-            out.append({"role": "tool", "tool_call_id": it.get("call_id"),
-                        "content": o if isinstance(o, str) else _plain(o)})
-        elif role in ("developer", "system"):
-            out.append(chat.note(_plain(it.get("content"))))
-        elif role == "user":
-            c = it.get("content")
-            out.append({"role": "user", "content": c} if isinstance(c, str) else chat.user(_responses_parts(c or [])))
-        elif role == "assistant":
-            text = _plain(it.get("content"))
-            if text:
-                if out and out[-1].get("role") == "assistant" and not out[-1].get("tool_calls"):
-                    out[-1]["content"] = (out[-1].get("content") or "") + text
-                else:
-                    out.append({"role": "assistant", "content": text})
-    return out
-
-
-def chat_to_responses(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """A Chat Completions transcript as Responses items. Vendor-specific reasoning fields are left out."""
-    out: list[dict[str, Any]] = []
-    for it in items:
-        role, c = it.get("role"), it.get("content")
-        if role in ("system", "developer"):
-            out.append({"type": "message", "role": "developer", "content": [{"type": "input_text", "text": _plain(c)}]})
-        elif role == "user":
-            parts = [{"type": "input_text", "text": c}] if isinstance(c, str) else _responses_parts(c or [])
-            if parts:
-                out.append({"type": "message", "role": "user", "content": parts})
-        elif role == "assistant":
-            text = _plain(c)
-            if text:
-                out.append({"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text}]})
-            for tc in it.get("tool_calls") or []:
-                fn = tc.get("function") or {}
-                out.append({"type": "function_call", "call_id": tc.get("id"), "name": fn.get("name"),
-                            "arguments": fn.get("arguments") or "{}"})
-        elif role == "tool":
-            out.append({"type": "function_call_output", "call_id": it.get("tool_call_id"),
-                        "output": c if isinstance(c, str) else _plain(c)})
-    return out
-
-
-def convert(items: list[dict[str, Any]], src: str, dst: str) -> list[dict[str, Any]] | None:
-    """*items* in the transcript format of *dst*, or None when *src* or *dst* is unknown."""
-    if src == dst and src in PROVIDERS:
-        return items
-    to_resp = {RESPONSES: lambda x: x, ANTHROPIC: to_responses,
-               CHAT: chat_to_responses}.get(src)
-    from_resp = {RESPONSES: lambda x: x, ANTHROPIC: to_anthropic, CHAT: responses_to_chat}.get(dst)
-    return from_resp(to_resp(items)) if to_resp and from_resp else None
 
 def get(name: str | None) -> Any:
-    try:
-        return PROVIDERS[name or RESPONSES]()
-    except KeyError:
-        raise ValueError(f"unknown provider {name!r}; choose one of {', '.join(PROVIDERS)}") from None
+    """The provider called *name*. Settings saved by an older version may name one this version no longer has:
+    the router is the one that remains, so that is what they are read as. What a person types is checked against
+    PROVIDERS before it is saved."""
+    return PROVIDERS[name if name in PROVIDERS else CHAT]()
 
 
 def key_env(cfg: dict[str, Any], provider: Any) -> str | None:
-    """The variable that holds the API key of a session with this config. One the config names is used as named. The
-    provider's own (OPENAI_API_KEY, ANTHROPIC_API_KEY) stands in only at the provider's own address: that key is
-    that service's, and an address set for another service must name the key it is to be sent."""
+    """Only the router receives its default key. Other addresses must name a key explicitly."""
     named = cfg.get("api_key_env")
     if named:
         return str(named)

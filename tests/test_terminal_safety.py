@@ -5,7 +5,7 @@ import io
 
 from rich.console import Console
 
-from fakes import FakeResponses, call, say
+from fakes import FakeRouter, call, say
 from freehand import session, ui
 
 CLEAR = "\x1b[2J"
@@ -19,7 +19,7 @@ def test_clean_keeps_text_newlines_and_tabs_but_no_terminal_sequences():
 
 
 def test_escapes_in_a_reply_and_a_command_are_shown_as_text(tmp_path):
-    srv = FakeResponses([
+    srv = FakeRouter([
         [call("bash", 1, command="printf '\\033[2J\\033]52;c;cGFzdGVk\\033\\\\\\n'")],
         [say(f"A {CLEAR}reply {HYPERLINK}link")],
     ])

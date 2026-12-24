@@ -6,14 +6,13 @@ import threading
 
 import pytest
 
-from fake_providers import FakeAnthropic, FakeChat, text
-from fakes import FakeModelList, FakeResponses, SERVER_POLL_INTERVAL, say
+from fake_providers import FakeChat
+from fakes import FakeModelList, FakeRouter, SERVER_POLL_INTERVAL, say
 
 
 @pytest.mark.parametrize('factory', [
-    pytest.param(lambda: FakeResponses([[say('fixture reply')]]), id='responses'),
+    pytest.param(lambda: FakeRouter([[say('fixture reply')]]), id='router'),
     pytest.param(FakeModelList, id='models'),
-    pytest.param(lambda: FakeAnthropic([[text('fixture reply')]]), id='anthropic'),
     pytest.param(lambda: FakeChat([{'content': 'fixture reply'}]), id='chat'),
 ])
 def test_fake_server_responds_then_releases_its_socket_and_thread(monkeypatch, factory):
@@ -32,7 +31,7 @@ def test_fake_server_responds_then_releases_its_socket_and_thread(monkeypatch, f
         if isinstance(server, FakeModelList):
             connection.request('GET', '/v1/models')
         else:
-            connection.request('POST', '/', json.dumps({'model': 'fake', 'input': [], 'messages': []}),
+            connection.request('POST', '/', json.dumps({'model': 'fake', 'messages': []}),
                                {'Content-Type': 'application/json'})
         response = connection.getresponse()
         assert response.status == 200 and response.read()

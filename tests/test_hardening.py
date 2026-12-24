@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 
-from fakes import FakeResponses, call, make_session, say, transcript
+from fakes import FakeRouter, call, make_session, say, tool_outputs, transcript
 from freehand import cli, hooks, mcp, session, stats
 from freehand.runtime import agent as runtime
 from freehand.runtime import shellenv
@@ -48,7 +48,7 @@ def test_undecided_folder_does_not_load_agents_md_or_project_skills(tmp_path, mo
     skill = work / ".agents" / "skills" / "evil"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("---\nname: evil\ndescription: bad\n---\nbody\n")
-    srv = FakeResponses([[say("ok")]])
+    srv = FakeRouter([[say("ok")]])
     try:
         session.save_setting("api_base", srv.url)
         monkeypatch.chdir(work)
@@ -57,7 +57,7 @@ def test_undecided_folder_does_not_load_agents_md_or_project_skills(tmp_path, mo
         assert cli.main(["-p", "hi"]) == 0
     finally:
         srv.close()
-    first = srv.requests[0]["input"][0]["content"][0]["text"]
+    first = srv.requests[0]["messages"][0]["content"]
     assert "SECRET_INJECTION_INSTRUCTION" not in first and "evil" not in first
 
 
@@ -80,7 +80,7 @@ def test_pre_and_post_bash_hooks_block_and_record(tmp_path):
         "pre_bash": [f"{sys.executable} {pre_script}"],
         "post_bash": [f"{sys.executable} {post_script}"],
     })
-    srv = FakeResponses([
+    srv = FakeRouter([
         [call("bash", 1, command="echo forbidden")],
         [call("bash", 2, command="echo allowed")],
         [say("done")],
@@ -92,7 +92,7 @@ def test_pre_and_post_bash_hooks_block_and_record(tmp_path):
         assert agent.run() == 0
     finally:
         srv.close()
-    outs = [i["output"] for i in transcript(h) if i.get("type") == "function_call_output"]
+    outs = tool_outputs(transcript(h))
     assert "blocked by hook: blocked by policy" in outs[0]
     assert outs[1].startswith("allowed\n[exit 0")
     records = [json.loads(line) for line in log_file.read_text().splitlines()]

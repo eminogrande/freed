@@ -41,7 +41,7 @@ def api():
 
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
-@pytest.mark.parametrize("request_kind", ["get", "form", "model"])
+@pytest.mark.parametrize("request_kind", ["get", "model"])
 def test_api_requests_require_the_final_url(api, status, request_kind):
     url, paths = api
     agent = SimpleNamespace(cfg={}, user_agent="Freehand")
@@ -49,8 +49,6 @@ def test_api_requests_require_the_final_url(api, status, request_kind):
     def send(path):
         if request_kind == "get":
             return auth.get_json(url + path, timeout=2)
-        if request_kind == "form":
-            return auth.post_form(url + path, {}, timeout=2)
         return providers._post(agent, url + path, {}, {}, None)
 
     assert send("/direct") == {"ok": True}
@@ -66,18 +64,3 @@ def test_api_requests_require_the_final_url(api, status, request_kind):
         assert error.value.code == status
         error.value.close()
     assert paths == [f"/{status}"]
-
-
-def test_anthropic_transport_stops_at_redirects(api):
-    url, paths = api
-    with providers.anthropic_client("", url, timeout=2) as client:
-        # Exercise the actual transport without sending an authenticated SDK request.
-        assert client._client.get(url + "/direct").json() == {"ok": True}
-        paths.clear()
-        assert client._client.get(url + "/307").status_code == 307
-        assert paths == ["/307"]
-
-
-def test_anthropic_remote_transport_uses_the_same_policy():
-    with providers.anthropic_client("", "https://example.invalid") as client:
-        assert client._client.follow_redirects is False

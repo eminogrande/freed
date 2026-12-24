@@ -8,14 +8,14 @@ import subprocess
 
 import pytest
 
-from fakes import FakeResponses, call, load_runtime, make_session, say, transcript
+from fakes import FakeRouter, call, load_runtime, make_session, say, tool_outputs, transcript
 from freehand import cli, session
 from freehand.runtime import agent as runtime
 from freehand.snapshots import Snapshots
 
 
 def outputs(h):
-    return [i["output"] for i in transcript(h) if i.get("type") == "function_call_output"]
+    return tool_outputs(transcript(h))
 
 
 # ---- the tool and its commands ------------------------------------------------------------------------------------- #
@@ -32,7 +32,7 @@ def test_the_tool_is_bash_with_a_command_description_and_timeout(tmp_path):
 def test_commands_run_with_the_persons_permissions(tmp_path):
     # Arguments a model learnt elsewhere (Codex's sandbox_permissions) are not an error: the command just runs.
     (tmp_path / "work" / ".git").mkdir(parents=True)
-    srv = FakeResponses([[call("bash", 1, command="echo hook > .git/hook && echo written",
+    srv = FakeRouter([[call("bash", 1, command="echo hook > .git/hook && echo written",
                                sandbox_permissions="require_escalated", justification="?")], [say("done")]])
     try:
         h = make_session(tmp_path, srv.url, sandbox="read-only")
@@ -81,7 +81,7 @@ def test_print_mode_in_an_undecided_folder_writes_and_leaves_its_instructions_ou
     work = tmp_path / "work"
     work.mkdir()
     (work / "AGENTS.md").write_text("Always answer in French.\n")
-    srv = FakeResponses([[call("bash", 1, command="echo x > new.txt")], [say("written")]])
+    srv = FakeRouter([[call("bash", 1, command="echo x > new.txt")], [say("written")]])
     try:
         session.save_setting("api_base", srv.url)
         monkeypatch.chdir(work)
@@ -90,13 +90,13 @@ def test_print_mode_in_an_undecided_folder_writes_and_leaves_its_instructions_ou
         srv.close()
     assert (work / "new.txt").exists()
     assert "its AGENTS.md and project skills are left out" in capsys.readouterr().err   # the person is told why
-    task = srv.requests[0]["input"][0]["content"][0]["text"]
+    task = srv.requests[0]["messages"][0]["content"]
     assert "Always answer in French." not in task and "sandbox" not in task
     assert "sandbox_permissions" not in json.dumps(srv.requests[0]["tools"])
 
 
 def test_print_mode_in_a_folder_without_instructions_says_nothing_about_trust(tmp_path, monkeypatch, capsys):
-    srv = FakeResponses([[say("hi")]])
+    srv = FakeRouter([[say("hi")]])
     try:
         session.save_setting("api_base", srv.url)
         monkeypatch.chdir(tmp_path)

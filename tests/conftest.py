@@ -3,6 +3,8 @@ import hashlib
 
 import pytest
 
+from freehand.runtime import providers
+
 
 def shard(value):
     try:
@@ -49,7 +51,7 @@ def isolated_home(tmp_path, monkeypatch):
     home = tmp_path / "freehand-home"
     monkeypatch.setenv("FREEHAND_HOME", str(home))
     monkeypatch.delenv("FREEHAND_AUTH_BASE", raising=False)
-    monkeypatch.delenv("OPENAI_API_KEY", raising=False)      # tests talk to fake servers only
+    monkeypatch.delenv(providers.Chat.api_key_env, raising=False)   # tests talk to fake servers only
     # naming a session takes a model call of its own, which scripted fake servers do not expect; tests of it turn it on
     monkeypatch.setattr("freehand.session.auto_titles", lambda: False)
     # nor a model list fetched ahead of a picker (the tests of it turn it on); each test starts with none kept

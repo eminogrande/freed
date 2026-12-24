@@ -4,16 +4,9 @@ from __future__ import annotations
 import json
 from http.server import BaseHTTPRequestHandler
 
-from fakes import load_runtime, make_session, say, send_json, send_sse, stream_events
+from fakes import call, load_runtime, make_session, say, send_json, send_chunks, reply_chunks
 from freehand.runtime import calltrace
 from test_runtime import serve
-
-
-def reply(k, output):
-    return {"id": f"resp{k}", "status": "completed", "model": "fake",
-            "output": [{"type": "reasoning", "id": f"rs{k}", "summary": [], "encrypted_content": f"enc{k}"}] + output,
-            "usage": {"input_tokens": 1000, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 10,
-                      "output_tokens_details": {"reasoning_tokens": 5}}}
 
 
 def test_requests_are_rebuilt_exactly_failures_kept_and_edits_name_what_they_cut(tmp_path):
@@ -32,11 +25,10 @@ def test_requests_are_rebuilt_exactly_failures_kept_and_edits_name_what_they_cut
                 return send_json(self, 503, {"error": {"message": "overloaded, try again"}})
             if k in (2, 3):                                    # look around, then cut the transcript to its first item
                 cmd = "echo hello" if k == 2 else edit + str(h / "transcript.json")
-                out = [{"type": "function_call", "id": f"fc{k}", "call_id": f"c{k}", "name": "bash",
-                        "arguments": json.dumps({"command": cmd})}]
+                out = [call("bash", k, command=cmd)]
             else:
                 out = [say("done " + "很长" * 3000)]
-            send_sse(self, stream_events(reply(k, out)))
+            send_chunks(self, reply_chunks(out, k))
 
     server, url = serve(Handler)
     try:
@@ -56,10 +48,10 @@ def test_requests_are_rebuilt_exactly_failures_kept_and_edits_name_what_they_cut
     first = r.responses[1][0]
     assert not first["ok"] and first["status"] == 503 and "overloaded" in first["error"]
     assert r.requests[2]["keep"] == r.requests[2]["items"] and r.requests[2]["add"] == []   # the retry: same list
-    assert r.output(4)[1]["content"][0]["text"] == "done " + "很长" * 3000      # nothing cut
+    assert r.responses[4][0]["output"]["content"] == "done " + "很长" * 3000      # nothing cut
     journal = [json.loads(line) for line in (h / "log" / "journal.jsonl").read_text().splitlines()]
     (ed,) = r.edits
-    assert ed["after"] == r.requests[4]["list"][:1] and len(ed["removed"]) > 3 and not ed["added"]
+    assert ed["after"] == r.requests[4]["list"][1:2] and len(ed["removed"]) == 3 and not ed["added"]   # list[0] is the prompt
     assert all(x in r.blobs for x in ed["removed"])                                         # what was cut is kept
     assert next(e for e in journal if e["kind"] == "model_call")["request"] == 2
 
@@ -67,8 +59,8 @@ def test_requests_are_rebuilt_exactly_failures_kept_and_edits_name_what_they_cut
 def test_the_trace_command_lists_rebuilds_and_verifies(tmp_path, monkeypatch, capsys):
     from freehand import cli, session
     from freehand.runtime.agent import Agent
-    from fakes import FakeResponses, call
-    srv = FakeResponses([[call("bash", 1, command="echo hi")], [say("ok")]])
+    from fakes import FakeRouter, call
+    srv = FakeRouter([[call("bash", 1, command="echo hi")], [say("ok")]])
     try:
         session.save_setting("api_base", srv.url)
         d = session.create(tmp_path, interactive=True)

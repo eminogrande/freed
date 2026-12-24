@@ -43,7 +43,6 @@ class SummaryRequest:
         object.__setattr__(self, "items", [])
         object.__setattr__(self, "prompt", SYSTEM)
         object.__setattr__(self, "tools", [])
-        object.__setattr__(self, "request_ends", [])
 
     def __getattr__(self, name: str) -> Any:
         return getattr(self.agent, name)
@@ -90,7 +89,7 @@ def validate(value: Any) -> dict[str, Any]:
 def settings(cfg: dict[str, Any]) -> dict[str, Any]:
     value = validate(cfg.get("compaction"))
     result = {**DEFAULTS, **{k: v for k, v in value.items() if k != "model_overrides"}}
-    key = f"{cfg.get('provider', 'openai-responses')}/{cfg.get('model', '')}"
+    key = f"{cfg.get('provider', 'openai-chat')}/{cfg.get('model', '')}"
     result.update(value.get("model_overrides", {}).get(key, {}))
     return result
 
@@ -150,20 +149,9 @@ def context_tokens(agent: Any) -> int:
 
 def calls_and_results(item: dict[str, Any]) -> tuple[list[str], list[str]]:
     calls, results = [], []
-    if item.get("type") == "function_call":
-        calls.append(item.get("call_id"))
-    if item.get("type") == "function_call_output":
-        results.append(item.get("call_id"))
     if item.get("role") == "tool":
         results.append(item.get("tool_call_id"))
     calls.extend(c.get("id") for c in item.get("tool_calls") or [])
-    for block in item.get("content") or []:
-        if not isinstance(block, dict):
-            continue
-        if block.get("type") == "tool_use":
-            calls.append(block.get("id"))
-        elif block.get("type") == "tool_result":
-            results.append(block.get("tool_use_id"))
     return calls, results
 
 
@@ -181,10 +169,8 @@ def prepare(items: list[dict[str, Any]], keep_tokens: int) -> dict[str, Any] | N
     for i, item in enumerate(items):
         calls, results = calls_and_results(item)
         before = items[i - 1] if i else {}
-        assistant = item.get("role") == "assistant" or item.get("type") in ("reasoning", "function_call")
-        # Responses separates one assistant output into reasoning, text and call items; keep that group whole.
-        continuation = (before.get("type") in ("reasoning", "function_call") or
-                        before.get("role") == "assistant")
+        assistant = item.get("role") == "assistant"
+        continuation = before.get("role") == "assistant"     # tool results stay with the call they answer
         if i >= start and not pending and not results and (user_start(item) or (assistant and not continuation)):
             valid.append(i)
         pending.update(calls)
@@ -207,42 +193,24 @@ def prepare(items: list[dict[str, Any]], keep_tokens: int) -> dict[str, Any] | N
             "prefix": items[turn_start:cut] if split else [], "kept": items[cut:]}
 
 
-def serialize(items: list[dict[str, Any]], provider: Any) -> str:
-    # Conversion is only for the summary prompt. Never round-trip the retained native messages.
-    if provider.name == "openai-chat":
-        try:
-            from .providers import chat_to_responses
-        except ImportError:
-            from providers import chat_to_responses
-        items = chat_to_responses(items)
-    elif provider.name == "anthropic":
-        try:
-            from .providers import to_responses
-        except ImportError:
-            from providers import to_responses
-        items = to_responses(items)
+def serialize(items: list[dict[str, Any]]) -> str:
     lines = []
     for item in items:
-        kind = item.get("type")
-        if kind == "reasoning":
-            continue
-        if kind == "function_call":
-            lines.append(f"[Assistant tool call]: {item.get('name')}({item.get('arguments') or '{}'})")
-        elif kind == "function_call_output":
-            output = item.get("output")
-            output = output if isinstance(output, str) else text(output)
-            if len(output) > 2000:
-                output = output[:2000] + f"\n[... {len(output) - 2000} more characters truncated]"
-            lines.append("[Tool result]: " + output)
-        else:
-            content = text(item.get("content"))
-            if content:
-                lines.append(f"[{str(item.get('role', 'user')).title()}]: {content}")
+        content = text(item.get("content"))
+        if item.get("role") == "tool":
+            if len(content) > 2000:
+                content = content[:2000] + f"\n[... {len(content) - 2000} more characters truncated]"
+            lines.append("[Tool result]: " + content)
+        elif content:
+            lines.append(f"[{str(item.get('role', 'user')).title()}]: {content}")
+        for call in item.get("tool_calls") or []:
+            fn = call.get("function") or {}
+            lines.append(f"[Assistant tool call]: {fn.get('name')}({fn.get('arguments') or '{}'})")
     return "\n\n".join(lines)
 
 
-def prompt(items: list[dict[str, Any]], provider: Any, previous: str = "", split: bool = False) -> str:
-    result = "<conversation>\n" + serialize(items, provider) + "\n</conversation>\n\n"
+def prompt(items: list[dict[str, Any]], previous: str = "", split: bool = False) -> str:
+    result = "<conversation>\n" + serialize(items) + "\n</conversation>\n\n"
     if previous:
         result += "<previous-summary>\n" + previous + "\n</previous-summary>\n\n"
     return result + (SPLIT_FORMAT if split else FORMAT)

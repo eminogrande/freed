@@ -7,7 +7,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import pytest
 
-from fakes import call, load_runtime, make_session, meta, say, send_sse, stream_events, transcript
+from fakes import call, load_runtime, make_session, meta, reply_chunks, say, send_chunks, transcript
 
 
 NORMALIZATION_ERROR = (
@@ -31,14 +31,15 @@ def append_image(url):
     ])
 
 
-def images(items):
-    return [p for i in items if isinstance(i.get("content"), list)
-            for p in i["content"] if p.get("type") == "input_image"]
+def image_urls(items):
+    """The URLs of the images a request's messages or transcript items carry, in whichever part format."""
+    return [p["image_url"] if isinstance(p["image_url"], str) else p["image_url"]["url"]
+            for i in items if isinstance(i.get("content"), list)
+            for p in i["content"] if p.get("type") in ("input_image", "image_url")]
 
 
-@pytest.mark.parametrize("event", ["response.failed", "error"])
 @pytest.mark.parametrize("edited", [True, False], ids=["edited-transcript", "resumed-transcript"])
-def test_streamed_image_rejection_allows_the_agent_to_fix_the_input(tmp_path, event, edited):
+def test_streamed_image_rejection_allows_the_agent_to_fix_the_input(tmp_path, edited):
     requests = []
     # Local paths now resolve before sending. Exercise a genuine on-wire image rejection here.
     bad_url = "https://example.invalid/diagnostic-image.png"
@@ -51,21 +52,17 @@ def test_streamed_image_rejection_allows_the_agent_to_fix_the_input(tmp_path, ev
         def do_POST(self):
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             requests.append(body)
-            parts = images(body["input"])
-            if any(p["image_url"] == bad_url for p in parts):
-                error = {"code": "unknown_error", "message": NORMALIZATION_ERROR}
-                failure = ({"type": event, "response": {"status": "failed", "error": error}}
-                           if event == "response.failed" else {"type": event, "error": error})
-                send_sse(self, [failure])
+            urls = image_urls(body["messages"])
+            if bad_url in urls:                        # refused inside a stream that answered HTTP 200
+                send_chunks(self, [{"error": {"code": "unknown_error", "message": NORMALIZATION_ERROR}}])
                 return
-            if parts:
+            if urls:
                 output = [say("recovered")]
             elif len(requests) == 1:
                 output = [call("bash", 1, command=append_image(bad_url))]
             else:
                 output = [call("bash", 2, command=append_image(good_url))]
-            send_sse(self, stream_events({"id": "r", "status": "completed", "output": output,
-                                         "usage": {"input_tokens": 10, "output_tokens": 1}}))
+            send_chunks(self, reply_chunks(output))
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -90,16 +87,15 @@ def test_streamed_image_rejection_allows_the_agent_to_fix_the_input(tmp_path, ev
         server.server_close()
 
     assert len(requests) == (4 if edited else 3)
-    rejected = next(i for i, body in enumerate(requests)
-                    if any(p["image_url"] == bad_url for p in images(body["input"])))
-    recovered = requests[rejected + 1]["input"]
-    assert not images(recovered)
+    rejected = next(i for i, body in enumerate(requests) if bad_url in image_urls(body["messages"]))
+    recovered = requests[rejected + 1]["messages"]
+    assert not image_urls(recovered)
     assert any("removed because the API rejected it as invalid image data" in p.get("text", "")
-               for item in recovered for p in item.get("content", []))
+               for item in recovered if isinstance(item.get("content"), list) for p in item["content"])
     assert any(p.get("text") == "Keep the completed investigation."
-               for item in recovered for p in item.get("content", []))
+               for item in recovered if isinstance(item.get("content"), list) for p in item["content"])
     assert not waits and not [data for kind, data in events if kind == "retry"]
-    assert any(p["image_url"] == good_url for p in images(transcript(h)))
+    assert good_url in image_urls(transcript(h))
     assert meta(h)["status"] == "done" and meta(h)["finish_summary"] == "recovered"
     assert meta(h)["bash_calls"] == (2 if edited else 1)
     journal = [json.loads(line) for line in (h / "log" / "journal.jsonl").read_text().splitlines()]
@@ -116,12 +112,12 @@ def test_image_recovery_stops_if_there_are_no_image_parts_to_remove(tmp_path, mo
         attempts.append(list(agent.items))
         raise mod.StreamFailure("unknown_error", json.dumps({"error": {"message": NORMALIZATION_ERROR}}))
 
-    monkeypatch.setattr(mod._providers.Responses, "send", fail)
+    monkeypatch.setattr(mod._providers.Chat, "send", fail)
     agent._sleep = waits.append
     assert agent.run() == 1
     assert len(attempts) == 1 and not waits
     assert meta(h)["status"] == "error"
-    assert transcript(h)[0]["content"][0]["text"] == (h / "task.md").read_text()
+    assert transcript(h)[0]["content"] == (h / "task.md").read_text()
     journal = [json.loads(line) for line in (h / "log" / "journal.jsonl").read_text().splitlines()]
     assert not [item for item in journal if item["kind"] == "image_strip"]
 

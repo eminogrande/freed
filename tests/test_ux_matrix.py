@@ -9,13 +9,13 @@ import pytest
 from rich.cells import cell_len
 from rich.console import Console
 
-from fakes import FakeResponses, say
+from fakes import FakeRouter, say
 from freehand import session, ui
 
 
 @pytest.mark.parametrize("width", [50, 80, 140])
 def test_headless_output_keeps_cjk_tables_and_code_inside_the_width(tmp_path, width):
-    srv = FakeResponses([
+    srv = FakeRouter([
         [say("你好，**世界** 🚀\n\n| 列一 | 列二 |\n|---|---|\n| 中文 | value |\n\n"
              "```python\ndef add(a, b):\n    return a + b\n```\n")],
     ])
@@ -37,7 +37,7 @@ def test_trace_finds_headless_session_in_cwd_and_check_keeps_toplevel_flags(tmp_
     from freehand import cli
 
     monkeypatch.chdir(tmp_path)
-    srv = FakeResponses([[say("headless-done")]])
+    srv = FakeRouter([[say("headless-done")]])
     try:
         session.save_setting("api_base", srv.url)
         session.set_trust(tmp_path, True)
@@ -52,9 +52,9 @@ def test_trace_finds_headless_session_in_cwd_and_check_keeps_toplevel_flags(tmp_
         srv.close()
     # Top-level `--provider` / `--api-base` before `check` must not be overwritten by subparser defaults.
     monkeypatch.setenv("CUSTOM_CHECK_KEY", "sk-test")
-    srv2 = FakeResponses([[say("ok")]])
+    srv2 = FakeRouter([[say("ok")]])
     try:
-        rc2 = cli.main(["--provider", "openai-responses", "--api-base", srv2.url,
+        rc2 = cli.main(["--provider", "openai-chat", "--api-base", srv2.url,
                         "--api-key-env", "CUSTOM_CHECK_KEY", "--model", "gpt-6-astra", "check"])
         out2 = capsys.readouterr().out + capsys.readouterr().err
         assert "Not signed in" not in out2 and srv2.url in out2

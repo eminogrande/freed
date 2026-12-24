@@ -6,8 +6,7 @@ import io
 import pytest
 from rich.console import Console
 
-from fake_providers import FakeAnthropic, FakeChat, text, tool_use
-from fakes import FakeResponses, call, say
+from fakes import FakeRouter, call, say, tool_names
 from test_progress_updates import agent, fake
 from freehand import ui
 from freehand.control import doing
@@ -28,16 +27,12 @@ def test_interactive_protocol_requires_description_and_returns_fresh_specs():
     assert tool_specs("someone")[0]["parameters"]["required"] == ["command", "description"]
 
 
-@pytest.mark.parametrize("provider", ["openai-responses", "openai-chat", "anthropic"])
 @pytest.mark.parametrize("enabled", [False, True])
-def test_descriptions_survive_all_providers_and_progress_toggle_without_extra_requests(tmp_path, provider, enabled):
+def test_descriptions_survive_the_progress_toggle_without_extra_requests(tmp_path, enabled):
     args = {"command": "printf actual-output", "description": "检查回归测试"}
-    script = {"openai-responses": [[call("bash", 1, **args)], [say("Done")]],
-              "openai-chat": [{"tool_calls": [("bash", args)]}, {"content": "Done"}],
-              "anthropic": [[tool_use("bash", 1, **args)], [text("Done")]]}[provider]
-    srv = {"openai-responses": FakeResponses, "openai-chat": FakeChat, "anthropic": FakeAnthropic}[provider](script * 2)
+    srv = FakeRouter([[call("bash", 1, **args)], [say("Done")]] * 2)
     try:
-        a = agent(tmp_path, srv, provider, progress_updates=enabled)
+        a = agent(tmp_path, srv, progress_updates=enabled)
         seen = []
         a.observer = lambda kind, data: seen.append((kind, data))
         assert a.submit("check") == ("replied", "Done")
@@ -48,9 +43,8 @@ def test_descriptions_survive_all_providers_and_progress_toggle_without_extra_re
         assert a.submit("check again") == ("replied", "Done")
         assert len(srv.requests) == 4
         for request in srv.requests:
-            tool = request["tools"][0]
-            tool = tool.get("function", tool)
-            schema = tool.get("parameters", tool.get("input_schema"))
+            assert tool_names(request) == ["bash"]
+            schema = request["tools"][0]["function"]["parameters"]
             assert schema["required"] == ["command", "description"]
             assert schema["properties"]["description"]["type"] == "string"
         assert next(d for k, d in seen if k == "tool_start")["args"] == args
@@ -59,32 +53,29 @@ def test_descriptions_survive_all_providers_and_progress_toggle_without_extra_re
         srv.close()
 
 
-@pytest.mark.parametrize("provider", ["openai-responses", "openai-chat", "anthropic"])
-def test_headless_runs_omit_description_even_with_progress_updates(tmp_path, provider):
-    srv = fake(provider, [None, "Done."])
+def test_headless_runs_omit_description_even_with_progress_updates(tmp_path):
+    srv = fake([None, "Done."])
     try:
-        a = agent(tmp_path, srv, provider, progress_updates=True)
+        a = agent(tmp_path, srv, progress_updates=True)
         assert a.run() == 0
         assert len(srv.requests) == 2
         for request in srv.requests:
-            tool = request["tools"][0]
-            tool = tool.get("function", tool)
-            schema = tool.get("parameters", tool.get("input_schema"))
-            assert set(schema["properties"]) == {"command", "timeout_s"}
-            assert schema["required"] == ["command"]
+            tool = request["tools"][0]["function"]
+            assert set(tool["parameters"]["properties"]) == {"command", "timeout_s"}
+            assert tool["parameters"]["required"] == ["command"]
             assert "bash -lc" in tool["description"]
     finally:
         srv.close()
 
 
 def test_resuming_uses_the_current_interface_not_the_original_session(tmp_path):
-    srv = FakeResponses([[say("First")], [say("Second")], [say("Third")]])
+    srv = FakeRouter([[say("First")], [say("Second")], [say("Third")]])
     try:
         a = agent(tmp_path, srv, progress_updates=False)
         assert a.submit("interactive") == ("replied", "First")
         assert ui.run_headless(a.h, console=Console(file=io.StringIO()), message="script") == (0, "Second")
         assert a.submit("interactive again") == ("replied", "Third")
-        params = [r["tools"][0]["parameters"] for r in srv.requests]
+        params = [r["tools"][0]["function"]["parameters"] for r in srv.requests]
         assert ["description" in p["properties"] for p in params] == [True, False, True]
         assert params[1]["required"] == ["command"]
     finally:

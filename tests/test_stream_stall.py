@@ -13,8 +13,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from fake_providers import FakeAnthropic, FakeChat, text
-from fakes import FakeResponses, load_runtime, make_session, say, transcript
+from fake_providers import FakeChat
+from fakes import load_runtime, make_session, transcript
 from freehand.runtime import providers
 
 PING = b'event: ping\ndata: {"type": "ping"}\n\n'
@@ -78,37 +78,15 @@ def quick(mod):
     return mod
 
 
-def anthropic(tmp_path, monkeypatch):
-    srv = FakeAnthropic([[text("done")]])
-    monkeypatch.setenv("FH_ANTHROPIC_KEY", "sk-ant-test")
-    h = make_session(tmp_path, srv.url, provider="anthropic", api_key_env="FH_ANTHROPIC_KEY", model="claude-opus-5-5",
-                     pricing_per_token=None, stream_idle_timeout_ms=300)
-    head = _event("message_start", {"type": "message_start", "message": {
-        "id": "msg_0", "type": "message", "role": "assistant", "model": "claude-opus-5-5", "content": [],
-        "stop_reason": None, "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}})
-    return srv, h, head
-
-
-def chat(tmp_path, monkeypatch):
+def chat(tmp_path):
     srv = FakeChat([{"content": "done"}])
-    h = make_session(tmp_path, srv.url + "/v1", provider="openai-chat", model="some/model", pricing_per_token=None,
-                     stream_idle_timeout_ms=300)
+    h = make_session(tmp_path, srv.url + "/v1", model="some/model", pricing_per_token=None, stream_idle_timeout_ms=300)
     return srv, h, b'data: {"choices": [{"index": 0, "delta": {"role": "assistant", "content": "half a "}}]}\n\n'
 
 
-def responses(tmp_path, monkeypatch):
-    srv = FakeResponses([[say("done")]])
-    h = make_session(tmp_path, srv.url, stream_idle_timeout_ms=300)
-    return srv, h, _event("response.created", {"type": "response.created", "response": {"id": "resp_0"}})
-
-
-@pytest.mark.parametrize("service, beat", [
-    (anthropic, PING), (anthropic, COMMENT), (chat, COMMENT), (responses, COMMENT),
-    (responses, _event("keepalive", {"type": "keepalive", "sequence_number": 7})),
-], ids=["anthropic-ping", "anthropic-comment", "chat-comment", "responses-comment", "responses-keepalive"])
-def test_a_stream_of_only_keepalives_times_out_and_is_retried(tmp_path, monkeypatch, capsys, service, beat):
-    srv, h, head = service(tmp_path, monkeypatch)
-    stall = stall_first(srv, head, beat)
+def test_a_stream_of_only_keepalives_times_out_and_is_retried(tmp_path, capsys):
+    srv, h, head = chat(tmp_path)
+    stall = stall_first(srv, head, COMMENT)
     try:
         mod = quick(load_runtime(h))
         assert mod.Agent(h).run() == 0
@@ -120,9 +98,9 @@ def test_a_stream_of_only_keepalives_times_out_and_is_retried(tmp_path, monkeypa
     assert "stream retry 1" in capsys.readouterr().err
 
 
-def test_a_slow_reply_between_keepalives_is_not_cut(tmp_path, monkeypatch):
+def test_a_slow_reply_between_keepalives_is_not_cut(tmp_path):
     """Each part of the reply comes well within the limit; the whole of it takes longer than the limit."""
-    srv, h, _head = anthropic(tmp_path, monkeypatch)
+    srv, h, _head = chat(tmp_path)
     handler = srv.httpd.RequestHandlerClass
     took = []
 
@@ -132,19 +110,20 @@ def test_a_slow_reply_between_keepalives_is_not_cut(tmp_path, monkeypatch):
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()
         began = time.monotonic()
-        for name, payload in srv.events([text("slow "), text("but "), text("all "), text("there")], "end_turn",
-                                        "claude-opus-5-5"):
-            self.wfile.write(_event(name, payload))
+        for piece in ("slow ", "but ", "all ", "there"):
+            chunk = {"choices": [{"index": 0, "delta": {"content": piece}}]}
+            self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode())
             for _ in range(2):
-                self.wfile.write(PING + COMMENT)
+                self.wfile.write(COMMENT)
                 self.wfile.flush()
-                time.sleep(0.05)
+                time.sleep(0.2)
+        self.wfile.write(b'data: {"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}\n\ndata: [DONE]\n\n')
         took.append(time.monotonic() - began)
 
     handler.do_POST = do_POST
     try:
         mod = quick(load_runtime(h))
-        # A twelfth of the limit between two parts: a loaded machine that stretches the sleeps does not reach it.
+        # A sixth of the limit between two parts: a loaded machine that stretches the sleeps does not reach it.
         mod._providers.KEEPALIVE_GRACE = 4
         limit = mod._providers.stall_timeout(SimpleNamespace(cfg={"stream_idle_timeout_ms": 300}))
         assert mod.Agent(h).run() == 0

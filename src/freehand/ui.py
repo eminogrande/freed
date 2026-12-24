@@ -156,51 +156,15 @@ def key_text(env: str) -> str:
 def service_text(cfg: dict[str, Any], kind: str = "") -> str:
     """The service a session's requests go to, in a few words for the sidebar: whose plan or key is being used.
     *kind* is the credential its last call was signed with, when it has made one."""
-    provider = str(cfg.get("provider") or "openai-responses")
-    base = str(cfg.get("api_base") or "").rstrip("/")
-    try:
-        own = str(getattr(providers.get(provider), "api_base", "") or "").rstrip("/")
-    except Exception:  # noqa: BLE001  a provider this version does not know
-        own = ""
-    if base and own and base != own:
-        # a server of the person's own is one service whichever API it is spoken to in: a gateway that serves GPT
-        # and Claude is not three
-        return urlparse_host(base)
-    if provider == "anthropic":
-        return "Anthropic API"
-    if provider == "openai-chat":
-        for spec in session.SERVICES.values():
-            if spec["provider"] == provider and str(spec.get("api_base") or "").rstrip("/") == base:
-                return f"{spec['label']} API"
-        return urlparse_host(base) if base else "No service set"
-    return "OpenAI API"
-
-
-NAME_A_KEY = "--api-key-env names one"     # ends what plan_text says of another address that is sent no key
+    base = str(cfg.get("api_base") or providers.Chat.api_base).rstrip("/")
+    return "Router API" if base == providers.Chat.api_base else urlparse_host(base)
 
 
 def plan_text(agent: Agent) -> str:
     """How this session signs its requests: which credential, and the service when it is not the provider's own
     (a gateway). Its words match /status's list of credentials, so the two never seem to disagree."""
-    provider = str(agent.cfg.get("provider") or "openai-responses")
     env = str(agent.cfg.get("api_key_env") or "")
-    base = str(agent.cfg.get("api_base") or "").rstrip("/")
-    own = str(getattr(providers.get(provider), "api_base", "") or "").rstrip("/")
-    via = f" via {urlparse_host(base)}" if base and own and base != own else ""
-    # The provider's own key is not sent to another address, so "set OPENAI_API_KEY" would not help there.
-    unnamed = f"no API key{via}: {NAME_A_KEY}" if via and not env else ""
-    if provider == "anthropic":
-        key = key_text(env)
-        return (f"Anthropic API{via} · {key}" if key else f"Anthropic API · {unnamed}" if unnamed
-                else "Anthropic API · no key: freehand login anthropic")
-    if provider == "openai-chat":
-        return f"{agent.cfg.get('api_base') or 'set api_base'} · {key_text(env) or 'no API key'}"
-    kind = agent.meta.get("auth") or ""
-    if key_text(env):
-        return f"Using {key_text(env)}{via}"
-    if kind == "api_key":
-        return f"Using an API key{via}"
-    return unnamed[0].upper() + unnamed[1:] if unnamed else "Not signed in: /login, or set OPENAI_API_KEY"
+    return f"{agent.cfg.get('api_base')} · {key_text(env) or 'no API key'}"
 
 
 def user_item_text(item: Any) -> str:
@@ -776,12 +740,8 @@ class Renderer:
 def said_item(provider: str, text: str) -> dict[str, Any] | None:
     """What the model had written of a reply when it was stopped, as an item of its transcript in *provider*'s
     format (None for one this does not know): the model reads on from there, as the person saw it."""
-    if provider == providers.RESPONSES:
-        return {"type": "message", "role": "assistant", "content": [{"type": "output_text", "text": text}]}
     if provider == providers.CHAT:
         return {"role": "assistant", "content": text}
-    if provider == providers.ANTHROPIC:
-        return {"role": "assistant", "content": [{"type": "text", "text": text}]}
     return None
 
 
@@ -804,7 +764,7 @@ def models_key(cfg: dict[str, Any]) -> tuple[str, ...]:
     if gw:
         return ("gateway", str(gw.get("api_base") or ""), str(gw.get("api_key_env") or ""),
                 json.dumps(gw, sort_keys=True))
-    return (str(cfg.get("provider") or "openai-responses"), str(cfg.get("api_base") or ""),
+    return (str(cfg.get("provider") or "openai-chat"), str(cfg.get("api_base") or ""),
             str(cfg.get("api_key_env") or ""), str(cfg.get("auth") or "auto"))
 
 
@@ -879,22 +839,10 @@ def warm_models(cfg: dict[str, Any]) -> None:
 
 
 def _fetch_models(cfg: dict[str, Any]) -> list[str]:
-    provider = str(cfg.get("provider") or "openai-responses")
-    gw = cfg.get("gateway")
-    if gw:                                           # every model the gateway serves, whichever API it takes
-        return [m["slug"] for m in auth.list_models(providers.request_key(str(gw.get("api_key_env") or "")),
-                                                    str(gw["api_base"]))]
-    if cfg.get("auth") == "google":                  # Vertex AI lists no models for its Chat or Claude routes
-        raise connections.DiscoveryGuidance(auth.google_problem() or "Vertex AI does not list its models here; enter "
-                                            "a model ID, like google/gemini-4-neon or claude-opus-5-5.")
-    key = None if cfg.get("auth") == "none" else providers.request_key(str(cfg.get("api_key_env") or ""))
-    if provider == "anthropic":
-        if not key:
-            raise connections.DiscoveryGuidance("No Anthropic API key: `freehand login anthropic` saves one "
-                                                f"(or set ${cfg.get('api_key_env')}).")
-        return [m["slug"] for m in session.refresh_models(key, cfg["api_base"], provider, timeout=5)]
-    can_list = key or provider == "openai-chat" or cfg.get("auth") == "none"
-    return [m["slug"] for m in auth.list_models(key, cfg["api_base"])] if can_list else []
+    prov = providers.get(cfg.get("provider"))
+    target = cfg.get("gateway") or cfg
+    key = None if target.get("auth") == "none" else providers.request_key(providers.key_env(target, prov))
+    return [m["slug"] for m in auth.list_models(key, target.get("api_base") or prov.api_base)]
 
 
 class JsonEvents:

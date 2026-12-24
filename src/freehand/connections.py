@@ -30,11 +30,11 @@ def label(config: dict) -> str:
 
 
 def identity(config: dict) -> tuple:
-    name = config.get("provider") or providers.RESPONSES
+    name = config.get("provider") or providers.CHAT
     prov = providers.get(name)
     base = str(config.get("api_base") or prov.api_base).rstrip("/")
     mode = config.get("auth") or "auto"
-    if mode == "auto" and (name != providers.RESPONSES or base != prov.api_base.rstrip("/")):
+    if mode == "auto":
         mode = "api_key"
     return (name, base, providers.key_env(config, prov) or "", mode,
             config.get("gateway"))
@@ -67,7 +67,7 @@ def activate(data: dict, cid: str) -> None:
     for key in session.CONNECTION_SETTINGS:
         data.pop(key, None)
     data.update(deepcopy(data["connections"][cid]["config"]))
-    data.setdefault("provider", providers.RESPONSES)
+    data.setdefault("provider", providers.CHAT)
     data["active_connection"] = cid
 
 
@@ -88,55 +88,33 @@ def switch_provider(settings: dict, name: str, extra: dict) -> tuple[dict, list[
 
 
 def credential(config: dict) -> dict:
-    prov = providers.get(config.get("provider") or providers.RESPONSES)
+    prov = providers.get(config.get("provider") or providers.CHAT)
     mode = config.get("auth") or "auto"
-    if mode == "google":                                    # Vertex AI: the Google Cloud sign-in, never a saved key
-        ready = auth.google_problem() is None
-        return {"source": "sign-in" if ready else "", "variable": "", "ready": ready, "saved": False}
     env = (config.get("gateway") or {}).get("api_key_env") or providers.key_env(config, prov) or ""
     source = ""
     if mode == "none":
         source = "none"
-    elif os.environ.get(env):
-        source = "environment"
-    elif auth.Store().api_keys().get(env):
-        source = "saved"
+    else:
+        if os.environ.get(env):
+            source = "environment"
+        elif auth.Store().api_keys().get(env):
+            source = "saved"
     return {"source": source, "variable": env, "ready": bool(source),
             "saved": bool(auth.Store().api_keys().get(env))}
 
 
 def service_preset(name: str, spec: dict) -> dict:
-    """A built-in service as the page offers it. An address that leaves places open ("{region}") comes with them,
-    their patterns and the template, filled in with what is known so far; the page asks for the rest and fills the
-    template itself (validate() refuses an address left open)."""
-    config = {k: v for k, v in spec.items() if k not in ("label", "region", "deployment")}
-    try:
-        config.update(session.service_settings(name))
-    except ValueError:                                  # an Azure resource: only the person knows its name
-        pass
-    places = {place: {"value": value, "pattern": session.PLACES[place][0].pattern, "what": session.PLACES[place][1]}
-              for place, value in session.service_places(name).items()}
-    return {"id": name, "name": spec["label"], "config": {**config, "auth": spec.get("auth", "api_key")},
-            **({"places": places, "address": spec["api_base"]} if places else {}),
-            **({"deployment": True} if spec.get("deployment") else {}),
-            **({"signin": auth.google_problem() or ""} if spec.get("auth") == "google" else {})}
+    return {"id": name, "name": spec["label"],
+            "config": {"provider": providers.CHAT, "auth": "api_key", **session.service_settings(name)}}
 
 
 def overview() -> dict:
     data = materialize(session.read_settings())
     presets = [service_preset(name, spec) for name, spec in session.SERVICES.items()]
     items = [{"id": cid, "name": p["name"], "config": p["config"], "credential": credential(p["config"]),
-              "default_model": session.DEFAULT_MODELS.get(p["config"].get("provider") or providers.RESPONSES),
+              "default_model": session.DEFAULT_MODELS.get(p["config"].get("provider") or providers.CHAT),
               "models": p.get("models") if isinstance(p.get("models"), list) else None}
              for cid, p in data["connections"].items()]
-    presets[:0] = [
-        {"id": "custom", "name": "Custom compatible service", "config": {"provider": providers.CHAT,
-         "auth": "api_key"}},
-        {"id": "ollama", "name": "Ollama (local)", "config": {"provider": providers.CHAT,
-         "api_base": "http://localhost:11434/v1", "auth": "none"}},
-        {"id": "lmstudio", "name": "LM Studio (local)", "config": {"provider": providers.CHAT,
-         "api_base": "http://localhost:1234/v1", "auth": "none"}},
-    ]
     return {"active": data["active_connection"], "items": items, "presets": presets}
 
 
@@ -146,15 +124,7 @@ def validate(config: Any) -> dict:
     require(len(json.dumps(config)) <= 100_000, "Connection is too large.")
     validate_advanced(config)
     config = {k: deepcopy(v) for k, v in config.items() if v is not None}
-    config.setdefault("provider", providers.RESPONSES)
-    require(config.get("auth") != "none" or config["provider"] != providers.ANTHROPIC,
-            "Anthropic Messages currently requires an API key; use an API-key connection.")
-    if config.get("auth") == "google":
-        require(config["provider"] in (providers.CHAT, providers.ANTHROPIC) and not config.get("gateway"),
-                "The Google Cloud sign-in is for Vertex AI's Chat Completions or Claude.")
-        require(config["provider"] != providers.ANTHROPIC or providers.VERTEX.fullmatch(str(config.get("api_base"))),
-                "Claude on Vertex AI is reached at https://aiplatform.googleapis.com/v1/projects/<project>/locations/"
-                "<location>.")
+    config.setdefault("provider", providers.CHAT)
     if config.get("api_base"):
         require("{" not in str(config["api_base"]), "Fill in the region, resource or project in the service's address.")
         config["api_base"] = endpoint(config["api_base"])
@@ -233,10 +203,8 @@ def mutate(request: dict) -> dict:
                         "Choose a default model before using this connection for new conversations.")
             require(cid or len(profiles) < 100, "At most 100 connections may be saved.")
             cid = cid or uuid.uuid4().hex[:12]
-            # Custom connections get isolated credentials unless the person explicitly shares a variable (and one
-            # signed by the Google sign-in takes none).
-            if (not config.get("api_key_env") and not config.get("gateway") and cid != "current"
-                    and config.get("auth") != "google"):
+            # Avoid sharing the router key with custom endpoints.
+            if not config.get("api_key_env") and not config.get("gateway") and cid != "current":
                 config["api_key_env"] = f"FREEHAND_CONNECTION_{cid.upper()}_API_KEY"
             previous = profiles.get(cid)
             check_required = (previous is None or identity(previous["config"]) != identity(config)
@@ -269,7 +237,7 @@ def mutate(request: dict) -> dict:
                 config = deepcopy(config)
                 config["model"] = request["model"].strip()
                 profiles[cid]["config"] = config
-            require(config.get("model") or session.DEFAULT_MODELS.get(config.get("provider") or providers.RESPONSES),
+            require(config.get("model") or session.DEFAULT_MODELS.get(config.get("provider") or providers.CHAT),
                     "Choose a default model before using this connection for new conversations.")
             activate(data, cid)
         elif operation == "models":
@@ -299,11 +267,11 @@ def picker_config(cid: str | None, cwd: Path) -> dict:
     require(isinstance(cid, str) and cid in data["connections"], "Connection not found.", 404)
     config = data["connections"][cid]["config"]
     cfg = session.new_config(cwd, interactive=True, overrides={"provider": config.get("provider")
-                                                              or providers.RESPONSES})
+                                                              or providers.CHAT})
     # Do not let the active connection's gateway or model overrides leak into the selected connection.
     for key in (*session.CONNECTION_SETTINGS, "accounts", "model_defaults", "connection_id"):
         cfg.pop(key, None)
-    prov = providers.get(config.get("provider") or providers.RESPONSES)
+    prov = providers.get(config.get("provider") or providers.CHAT)
     cfg.update(provider=prov.name, api_base=prov.api_base, api_key_env=None, auth="auto", gateway=None)
     cfg.update(config)
     cfg["api_key_env"] = providers.key_env(cfg, prov)       # the provider's own key only at the provider's own address
