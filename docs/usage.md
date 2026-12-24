@@ -19,7 +19,7 @@ freehand models           # the models you can use (--provider for another provi
 freehand skills           # the skills a session here is told about
 freehand mcp              # MCP servers: list, add (--persistent for long-lived stdio), remove (see below)
 freehand sessions         # list (--all), `sessions export <id> [-o page.html]`, `sessions rm <id>`
-freehand stats            # token use over the last 7 days, next to Codex and Claude Code from their local logs
+freehand stats            # token use over the last 7 days in Freehand sessions
 freehand doctor           # offline environment and security self-check (no API calls)
 freehand gc               # reclaim disk space under ~/.freehand (--days 30, --dry-run)
 freehand update           # upgrade with whichever tool installed Freehand

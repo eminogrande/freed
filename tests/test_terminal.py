@@ -24,7 +24,7 @@ from rich.text import Text
 from fakes import FakeResponses, call, say
 from repl_driver import Driver, wait_until
 from test_mcp import STDIO_SERVER
-from freehand import brand, meter, session, style, tui, ui
+from freehand import meter, session, style, tui, ui
 from freehand.runtime import auth, providers
 
 DARK, LIGHT = style.PALETTES["dark"], style.PALETTES["light"]
@@ -104,31 +104,18 @@ def test_the_spectrum_is_for_the_mark_and_the_context_bar_is_one_calm_colour():
         assert {c.fg for c in half[:12]} == {p["accent"].lower()} and {c.fg for c in half[12:24]} == {p["rule"]}
 
 
-def test_the_welcome_is_the_logos_f_the_name_and_the_slogan(tmp_path, monkeypatch):
+def test_the_welcome_is_what_the_session_is_without_the_logo(tmp_path, monkeypatch):
+    # No mark, name or slogan is drawn: the banner says the model and the folder, and nothing else.
     monkeypatch.setenv("OPENAI_API_KEY", "sk-in-the-environment")
     app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path, pt_output=DummyOutput())
-    buf = io.StringIO()
-    app.print_banner(Console(file=buf, force_terminal=False, width=80))
-    lines = buf.getvalue().splitlines()
-    assert len(lines) == len(brand.MARK) and all(get_cwidth(line) <= 80 for line in lines)
-    assert all(mark in line for mark, line in zip(brand.MARK, lines))            # the f, a row each
-    assert "Freehand  v" in lines[1] and lines[2].endswith("Give the model a freehand!")
-    assert "gpt-6.1-sol" in lines[4] and "sandbox" not in lines[4] and lines[5].strip()
-    assert all(len(a) == len(b) and all((x == " ") == (y == " ") for x, y in zip(a, b))
-               for a, b in zip(brand.MARK, brand.ALONG))                         # a place on the stroke for each cell
-
-    quiet = brand.slogan(DARK)                                                   # grey and slanted: no rainbow text
-    assert not quiet.spans and quiet.style.italic and quiet.style.color.triplet.hex == DARK["dim"].lower()
-    mark = brand.mark(LIGHT)
-    assert mark[3].spans[0].style.color.triplet.hex == meter.ramp(meter.spectrum(LIGHT), 1 / 35)   # the left tip
-    assert mark[3].spans[-1].style.color.triplet.hex == LIGHT["s8"].lower()                         # the right one
-
-    narrow = io.StringIO()
-    app.print_banner(Console(file=narrow, force_terminal=False, width=30))
-    words = "\n".join(t.plain for t in brand.banner(DARK, "1.0", [Text("about")], drawn=False))
-    for text in (narrow.getvalue(), words):                                      # no room, or no braille: the words
-        assert "Freehand" in text and "Give the model a freehand!" in text
-        assert not any(ch in text for row in brand.MARK for ch in row if ch != " ")
+    for width in (80, 30):
+        buf = io.StringIO()
+        app.print_banner(Console(file=buf, force_terminal=False, width=width))
+        lines = buf.getvalue().splitlines()
+        assert len(lines) == 2 and all(get_cwidth(line) <= width for line in lines)
+        assert "gpt-6.1-sol" in lines[0] and "sandbox" not in lines[0] and lines[1].strip()
+        assert not any("\u2800" <= ch <= "\u28ff" for ch in buf.getvalue())     # no braille: no mark
+        assert "Give the model a freehand!" not in buf.getvalue()
 
 
 # ---- what a turn leaves on screen -------------------------------------------------------------------------------- #

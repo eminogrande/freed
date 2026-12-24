@@ -40,7 +40,7 @@ from rich.syntax import Syntax
 from rich.table import Table
 from rich.text import Text
 
-from freehand import (__version__, attachments, brand, cli, connections, export, hooks, inputs, meter, session,
+from freehand import (__version__, attachments, cli, connections, export, hooks, inputs, meter, session,
                       style, tui, usercommands)
 from freehand.runtime import auth, osutil, providers
 from freehand.runtime.agent import Agent, Cancelled, SessionBusy, image_part
@@ -1593,13 +1593,12 @@ class Interactive:
             self.replay()
 
     def print_banner(self, c: Console) -> None:
-        """The logo's f with the name and the slogan beside it, then what this session is: the model and the
-        sign-in, and the folder. Where the row is too short the sign-in goes first, then the provider: the model is
-        what a glance is for. A long folder keeps its end, which is what tells it apart."""
+        """What this session is: the model and the sign-in, and the folder. Where the row is too short the sign-in
+        goes first, then the provider: the model is what a glance is for. A long folder keeps its end, which is what
+        tells it apart."""
         cfg, plan = self.agent.cfg, plan_text(self.agent).split(" · Manage")[0].removeprefix("Using ")
         provider = str(cfg.get("provider") or "openai-responses")
-        drawn = not c.options.ascii_only and c.width >= brand.WIDTH + 24      # the f needs braille, and some room
-        room = c.width - (brand.WIDTH + 5 if drawn else 2) - 1
+        room = max(10, c.width - 3)
         parts = [str(cfg.get("model")), str(cfg.get("reasoning_effort"))]
         extra = ([provider] if provider != "openai-responses" else []) + [plan]
         while extra and tui.get_cwidth(" · ".join(parts + extra)) > room:
@@ -1609,8 +1608,7 @@ class Interactive:
         if tui.get_cwidth(where) > room:
             where = "…" + tui.cells(where, tui.get_cwidth(where) - room + 1, tui.get_cwidth(where))
         lines = [about, Text(where, style="dim")]
-        c.print(Deferred(lambda: Group(*brand.banner(self.renderer.p, __version__, lines, drawn=drawn))),
-                overflow="ellipsis", no_wrap=True)
+        c.print(Deferred(lambda: Group(*lines)), overflow="ellipsis", no_wrap=True)
 
     def replay(self, resumed: bool = True, every: bool = False) -> None:
         """The conversation so far, drawn as it looked live: each turn closed by its receipt ("Worked for …", as

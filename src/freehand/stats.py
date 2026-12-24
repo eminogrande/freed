@@ -1,17 +1,12 @@
-"""Token use over a period: Freehand sessions, and for comparison Codex and Claude Code from their local logs.
+"""Token use over a period: Freehand's own sessions.
 
-Codex: ~/.codex/sessions/**/rollout-*.jsonl, the last `token_count` event of each rollout (cumulative usage; input
-includes cached). Claude Code: ~/.claude/projects/*/*.jsonl, assistant entries' `message.usage`, deduplicated by
-message ID and request ID (input excludes cache reads and writes, which are added here). Costs are estimates at API
-prices from the runtime's price table; models without a price are counted but not priced.
+Costs are estimates at API prices from the runtime's price table; models without a price are counted but not priced.
 """
 from __future__ import annotations
 
 import json
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
-from typing import Any, Iterable
 
 from freehand import session
 from freehand.runtime import osutil
@@ -55,18 +50,6 @@ def estimate(model: str | None, inp: int, cached: int, written: int, out: int) -
             + out * pr["output"])
 
 
-def _lines(path: Path) -> Iterable[dict[str, Any]]:
-    try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            for line in f:
-                try:
-                    yield json.loads(line)
-                except ValueError:
-                    continue
-    except OSError:
-        return
-
-
 def freehand(since: float, by: dict[str, Totals]) -> None:
     for s in session.all_sessions():
         if s["updated"] < since:
@@ -82,53 +65,11 @@ def freehand(since: float, by: dict[str, Totals]) -> None:
             int(m.get("cached_tokens") or 0), int(m.get("cache_write_tokens") or 0), int(m.get("output_tokens") or 0), cost)
 
 
-def codex(since: float, by: dict[str, Totals], root: Path | None = None) -> None:
-    root = root or Path.home() / ".codex" / "sessions"
-    for path in root.glob("**/rollout-*.jsonl") if root.is_dir() else []:
-        if path.stat().st_mtime < since:
-            continue
-        model, total, calls = None, None, 0
-        for ev in _lines(path):
-            payload = ev.get("payload") or {}
-            if ev.get("type") == "turn_context" and payload.get("model"):
-                model = payload["model"]
-            elif ev.get("type") == "event_msg" and payload.get("type") == "token_count" and payload.get("info"):
-                calls += 1
-                total = payload["info"].get("total_token_usage") or total
-        if total:
-            by.setdefault(f"Codex|{model}", Totals()).add(
-                path.stem, model, calls, int(total.get("input_tokens") or 0), int(total.get("cached_input_tokens") or 0),
-                int(total.get("cache_write_input_tokens") or 0), int(total.get("output_tokens") or 0))
-
-
-def claude_code(since: float, by: dict[str, Totals], root: Path | None = None) -> None:
-    root = root or Path.home() / ".claude" / "projects"
-    for path in root.glob("*/*.jsonl") if root.is_dir() else []:
-        if path.stat().st_mtime < since:
-            continue
-        seen: set[tuple[Any, Any]] = set()
-        for ev in _lines(path):
-            msg = ev.get("message") or {}
-            u = msg.get("usage")
-            if ev.get("type") != "assistant" or not u:
-                continue
-            key = (msg.get("id"), ev.get("requestId"))
-            if key in seen:
-                continue
-            seen.add(key)
-            read, written = int(u.get("cache_read_input_tokens") or 0), int(u.get("cache_creation_input_tokens") or 0)
-            model = msg.get("model")
-            by.setdefault(f"Claude Code|{model}", Totals()).add(
-                path.stem, model, 1, int(u.get("input_tokens") or 0) + read + written, read, written,
-                int(u.get("output_tokens") or 0))
-
-
 def collect(days: float) -> dict[str, Totals]:
+    """Freehand's own sessions since *days* ago; nothing else is read."""
     since = time.time() - days * 86400
     by: dict[str, Totals] = {}
     freehand(since, by)
-    codex(since, by)
-    claude_code(since, by)
     return by
 
 
