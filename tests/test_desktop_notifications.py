@@ -6,7 +6,7 @@ import subprocess
 import pytest
 
 
-@pytest.mark.parametrize("platform", ["darwin", "linux", "win32"])
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
 def test_desktop_notification_badge(platform):
     node = shutil.which("node")
     if not node:

@@ -556,16 +556,15 @@
         items = data.items;
         if (mode === "changed") {
           const changes = await api(`/api/sessions/${sid}/changes`);
-          const paths = new Set(changes.files.map((f) => pathKey(joinPath(data.root, f.path))));
-          items = items.filter((f) => f.directory || paths.has(pathKey(f.path)));
+          const paths = new Set(changes.files.map((f) => data.root + "/" + f.path));
+          items = items.filter((f) => f.directory || paths.has(f.path));
         }
         // the folder as the steps from the top one, each a way back up
         const steps = [];
-        const relative = pathKey(folder).startsWith(pathKey(data.root)) ? pathKey(folder).slice(data.root.length) : "";
-        const inside = relative.split("/").filter(Boolean);
+        const inside = folder.startsWith(data.root) ? folder.slice(data.root.length).split("/").filter(Boolean) : [];
         const top = root === "session" ? tr("Conversation data", "会话数据") : baseName(data.root) || data.root;
         [top, ...inside].forEach((name, i) => {
-          const target = joinPath(data.root, inside.slice(0, i).join("/"));
+          const target = [data.root, ...inside.slice(0, i)].join("/");
           if (i) steps.push(el("span", "crumb-sep", "/"));
           const step = button(name, () => { folder = target; return load(); }, "crumb");
           step.title = target;

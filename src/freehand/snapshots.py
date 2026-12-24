@@ -21,10 +21,10 @@ import subprocess
 import tempfile
 import threading
 import time
-from pathlib import Path, PurePath
+from pathlib import Path
 from typing import Any
 
-from freehand import gitpaths, safepath, session
+from freehand import safepath, session
 from freehand.runtime import osutil
 
 TIMEOUT_S = 30
@@ -91,10 +91,6 @@ def ignores_case(folder: Path) -> bool:
     return False
 
 
-def _at_root(folder: PurePath) -> bool:
-    return folder.is_absolute() and folder.parent == folder
-
-
 class Snapshots:
     def __init__(self, session_dir: Path, workdir: Path) -> None:
         own = session_dir / "snapshots.git"          # a session from before the shared store keeps its own
@@ -110,7 +106,7 @@ class Snapshots:
         self._flocked = False
         self._ignore_case: bool | None = None
         home = Path.home().resolve()
-        if workdir.resolve() == home or _at_root(workdir.resolve()):
+        if workdir.resolve() in (home, Path("/")):
             self.disabled = f"undo is off when working directly in {workdir}"
             self._permanent_disabled = True
 
@@ -136,9 +132,8 @@ class Snapshots:
             with open(self.git_dir / "freehand.lock", "a+") as f:
                 flocked = False
                 try:
-                    if osutil.can_lock():
-                        osutil.lock(f)
-                        flocked = True
+                    osutil.lock(f)
+                    flocked = True
                 except OSError:   # pragma: no cover  (no file lock: the thread lock still holds)
                     pass
                 self._held = 1
@@ -159,18 +154,15 @@ class Snapshots:
         if self._ignore_case is None:
             self._ignore_case = ignores_case(self.workdir)
         case = ["-c", "core.ignorecase=true"] if self._ignore_case else []
-        # Snapshot blobs must keep the original bytes, not Git for Windows' global checkout preferences.
+        # Snapshot blobs must keep the original bytes, whatever the person's global checkout preferences are.
         return [*GIT, *case, "-c", "core.autocrlf=false", f"--git-dir={self.git_dir}",
                 f"--work-tree={self.workdir}", *IDENTITY, *args]
 
     def _batches(self, command: list[str], paths: list[str]) -> list[list[str]]:
-        try:
-            return [command + group for group in gitpaths.batches(self._command(*command), paths)]
-        except gitpaths.TooLong as exc:
-            raise SnapshotError(str(exc)) from None
+        return [command + paths[i:i + 200] for i in range(0, len(paths), 200)]
 
     def _checkout_plan(self, sources: dict[str, list[str]]) -> list[list[str]]:
-        # Validate every batch before the first deletion, including the longer :(literal) form.
+        # Plan every batch before the first deletion, including the longer :(literal) form.
         plan = []
         for source, paths in sources.items():
             plan.extend(self._batches(["checkout", source, "--"], [f":(literal){p}" for p in paths]))
@@ -253,7 +245,7 @@ class Snapshots:
         objects = (self.workdir / common).resolve() / "objects" if common else None
         if objects and objects.is_dir() and objects.resolve() != (self.git_dir / "objects").resolve():
             (self.git_dir / "objects" / "info").mkdir(parents=True, exist_ok=True)
-            # Git reads this file as bytes: the "\r" a text file gets on Windows would be part of the path.
+            # Git reads this file as bytes: a "\r" added by a newline conversion would be part of the path.
             (self.git_dir / "objects" / "info" / "alternates").write_text(str(objects) + "\n", encoding="utf-8",
                                                                           newline="\n")
 
@@ -475,7 +467,7 @@ class Snapshots:
             to = to or self._commit("now")
             status = dict(reversed(pair) for pair in self._pairs(
                 self._git("diff", "--name-status", "--no-renames", "-z", commit, to, *spec)))
-            # Git Bash often writes LF into a CRLF checkout. Show the edited lines, not a rewrite of the file.
+            # An editor may write LF into a file that had CRLF. Show the edited lines, not a rewrite of the file.
             # If ignoring CR would hide a changed file entirely, keep the exact diff instead.
             for options in (("--ignore-cr-at-eol",), ()):
                 stats = self._git("diff", "--numstat", "--no-renames", "-z", *options, commit, to, *spec)
@@ -629,10 +621,8 @@ class Snapshots:
                     checked.add(parent)
                 if not osutil.is_link(target) and target.is_dir():
                     # Do not follow links: removing a link does not remove the repository it points to.
-                    for directory, children, _ in os.walk(target, onerror=unreadable, followlinks=False):
+                    for directory, _, _ in os.walk(target, onerror=unreadable, followlinks=False):
                         check(Path(directory))
-                        if osutil.WINDOWS:
-                            children[:] = [d for d in children if not osutil.is_link(Path(directory) / d)]
         except OSError as exc:
             raise SnapshotError(f"Cannot check restore paths: {exc}. "
                                 "No files were changed; checkpoints were kept.") from None

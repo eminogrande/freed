@@ -81,9 +81,6 @@ def index() -> dict[str, Any]:
         if _index is None:
             try:
                 _index = json.loads(osutil.read_text(BUNDLED))
-            except PermissionError:
-                # A busy Windows installation is not evidence that the catalog is empty for this service's lifetime.
-                return {}
             except (OSError, ValueError):
                 _index = {}
         return _index

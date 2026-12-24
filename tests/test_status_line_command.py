@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import json
-import shlex
 import sys
 import time
-from pathlib import Path
 from types import SimpleNamespace
 
 from prompt_toolkit.document import Document
@@ -17,10 +15,6 @@ from fakes import FakeResponses, say
 from repl_driver import Driver, wait_until
 from test_terminal import Sized, plain
 from freehand import hooks, session, style, tui
-
-
-def _command(script: Path) -> str:
-    return shlex.join([Path(sys.executable).as_posix(), script.as_posix()])
 
 
 def test_status_line_config_parsing(tmp_path):
@@ -90,7 +84,7 @@ def test_status_line_takes_the_first_line_and_clears_on_error_or_timeout(tmp_pat
         "    time.sleep(2.0)\n"
         "    print('too late')\n"
     )
-    session.save_setting("status_line", {"command": _command(script), "timeout_s": 5.0})
+    session.save_setting("status_line", {"command": f"{sys.executable} {script}", "timeout_s": 0.2})
 
     payload = {"model": "gpt-6.1-sol", "last_context_tokens": 1234}
     updates: list[int] = []
@@ -109,7 +103,6 @@ def test_status_line_takes_the_first_line_and_clears_on_error_or_timeout(tmp_pat
         runner.trigger()
         wait_until(lambda: runner.line() == "m=gpt-6.1-sol tok=1234", what="restored status line")
 
-        session.save_setting("status_line", {"command": _command(script), "timeout_s": 0.2})
         state_file.write_text("slow")
         t0 = time.monotonic()
         runner.trigger()
@@ -117,8 +110,9 @@ def test_status_line_takes_the_first_line_and_clears_on_error_or_timeout(tmp_pat
         wait_until(lambda: runner.line() is None, what="cleared on timeout")
 
         state_file.write_text("empty")
-        spec = {"command": _command(script), "timeout_s": 5.0}
-        assert hooks.run_status_line_command(spec, payload, tmp_path) is None
+        runner.trigger()
+        time.sleep(0.2)
+        assert runner.line() is None
     finally:
         runner.close()
 
@@ -134,7 +128,7 @@ def test_status_line_refreshes_while_idle_and_not_during_a_turn(tmp_path):
         "p.write_text(str(n))\n"
         "print(f'tick-{n}')\n"
     )
-    session.save_setting("status_line", {"command": _command(script), "timeout_s": 2.0,
+    session.save_setting("status_line", {"command": f"{sys.executable} {script}", "timeout_s": 2.0,
                                          "refresh_s": 0.12})
     busy = {"on": False}
     runner = hooks.StatusLineCommand(lambda: {"session": "s"}, cwd=tmp_path, idle=lambda: not busy["on"])
@@ -193,7 +187,7 @@ def test_interactive_status_line_runs_on_start_and_post_turn_without_model_visib
         "print(f\"\\x1b[36m{p['model']}\\x1b[0m {p['status']} tok={p['last_context_tokens']}\")\n"
         "print('second line never shown')\n"
     )
-    session.save_setting("status_line", {"command": _command(script), "timeout_s": 5.0})
+    session.save_setting("status_line", {"command": f"{sys.executable} {script}", "timeout_s": 5.0})
 
     srv = FakeResponses([[say("all good")]])
     try:

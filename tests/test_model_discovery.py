@@ -179,7 +179,7 @@ def test_cli_times_out_without_retrying_a_silent_service(client, model_service, 
     configure(client, model_service, provider)
     model_service.silent = True
     result = command()
-    # Counted from the request's arrival: starting Python and importing an SDK takes seconds on a busy Windows machine.
+    # Counted from the request's arrival: starting Python and importing an SDK takes seconds on a busy machine.
     waited = time.monotonic() - model_service.arrived[0]
     assert len(model_service.arrived) == 1 and 4 <= waited < 10, (model_service.arrived, waited)
     assert result.returncode == 1 and not result.stdout

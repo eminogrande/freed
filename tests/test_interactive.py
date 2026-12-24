@@ -104,42 +104,19 @@ def test_an_interrupt_closes_open_tool_calls_and_tells_the_model(tmp_path):
 
 
 def test_ctrl_c_during_a_command_kills_its_process_group(tmp_path):
-    windows = os.name == "nt"       # there a signal sent with os.kill ends the process, and $$ is not a Windows pid
-    command = "cat /proc/$$/winpid > pid; sleep 30" if windows else "echo $$ > pid; sleep 30"
-    srv = FakeResponses([[call("bash", 1, command=command)]])
+    srv = FakeResponses([[call("bash", 1, command="echo $$ > pid; sleep 30")]])
     try:
         h = make_session(tmp_path, srv.url)
         agent = load_runtime(h).Agent(h)
         agent.start()
-        interrupt = (lambda: signal.raise_signal(signal.SIGINT)) if windows else (
-            lambda: os.kill(os.getpid(), signal.SIGINT))
-        # Do not interrupt a cold Windows shell before the process under test even exists.
-        done = threading.Event()
-        def interrupt_running_command():
-            deadline = time.monotonic() + 10
-            while not done.wait(0.05):
-                pid_file = tmp_path / "work" / "pid"
-                if time.monotonic() >= deadline or (pid_file.exists() and pid_file.stat().st_size):
-                    interrupt()
-                    return
-
-        thread = threading.Thread(target=interrupt_running_command)
-        thread.start()
-        try:
-            with pytest.raises(KeyboardInterrupt):
-                agent.submit("sleep")
-        finally:
-            done.set()
-            thread.join()
+        threading.Timer(1.5, lambda: os.kill(os.getpid(), signal.SIGINT)).start()
+        with pytest.raises(KeyboardInterrupt):
+            agent.submit("sleep")
     finally:
         srv.close()
     pid = int((tmp_path / "work" / "pid").read_text())
     time.sleep(0.2)
-    if windows:
-        listed = subprocess.run(["tasklist", "/NH", "/FI", f"PID eq {pid}"], capture_output=True, text=True).stdout
-        alive = str(pid) in listed
-    else:
-        alive = subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode == 0
+    alive = subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode == 0
     assert not alive
 
 

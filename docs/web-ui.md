@@ -121,7 +121,7 @@ add model tools, change messages, or introduce automatic agent workflows.
   see [configuration](config.md#optional-next-question-suggestions-web-and-desktop).
 
 - Images and text files attach their contents. Other desktop files (including spreadsheets and PDFs) appear as
-  removable cards with a filename, type and size; macOS/Windows add a system thumbnail when available. They send
+  removable cards with a filename, type and size; macOS adds a system thumbnail when available. They send
   a local file reference, not the thumbnail or binary contents. The full path is in the card's tooltip, not the
   editable message; hold Shift while dropping to insert the path as text instead. Browser-only drops of binary
   files still require placing the file in the project and mentioning it with **@**.
