@@ -3,49 +3,39 @@
 ## Commands
 
 ```bash
-freehand login openai     # save an API key (also: login anthropic); it is asked for, never an argument
+freehand login            # save an API key from the router; it is asked for, never an argument
 freehand status           # which credentials are there
 cd your/project
 freehand -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
 freehand -p "..." --json  # headless with one JSON event per line on stdout
 freehand -c -p "and now the tests"   # headless: the next message of the last session here (--resume ID for another)
 git diff | freehand -p -  # headless: the task is read from standard input
-freehand check            # a few small live requests that confirm the sign-in works end to end
-freehand -p "fix the test" --provider anthropic        # Claude through the Anthropic API (ANTHROPIC_API_KEY)
-freehand -p "fix the test" --provider openai-chat --api-base https://openrouter.ai/api/v1 --model <id> --api-key-env OPENROUTER_API_KEY
-freehand models           # the models you can use (--provider for another provider's, --sync to refresh catalog)
+freehand check            # a tiny live agent run that confirms the key works end to end
+freehand -p "fix the test" --api-base https://gateway.example/v1 --api-key-env GW_KEY --model <id>
+freehand models           # the models you can use (--sync to refresh the catalog)
 freehand skills           # the skills a session here is told about
 freehand mcp              # MCP servers: list, add (--persistent for long-lived stdio), remove (see below)
-freehand sessions         # list (--all), `sessions export <id> [-o page.html]`, `sessions rm <id>`
+freehand sessions         # list (--all), `sessions export <id>` (Markdown, --html for a page), `sessions rm <id>`
 freehand stats            # token use over the last 7 days in Freehand sessions
 freehand doctor           # offline environment and security self-check (no API calls)
 freehand gc               # reclaim disk space under ~/.freehand (--days 30, --dry-run)
 freehand update           # upgrade with whichever tool installed Freehand
 ```
 
-Freehand signs in to no account: it uses an API key, `OPENAI_API_KEY`, or the one saved with
-`freehand login openai`. With nothing to sign in with, a run says what is missing and exits with status 2; nothing
-is sent. A key typed at `freehand login` is read unseen and kept in `~/.freehand/auth.json` only. There is no
+Freehand signs in to no account: it uses an API key, `NURI_API_KEY` in the environment, or the one saved with
+`freehand login`. With nothing to sign in with, a run says what is missing and exits with status 2; nothing is
+sent. A key typed at `freehand login` is read unseen and kept in `~/.freehand/auth.json` only. There is no
 interactive interface: `freehand` without a task says so and exits with status 2.
 
-## Providers
+## Endpoints
 
-| Provider | Flag | Credentials |
-|---|---|---|
-| OpenAI Responses (default) | none | `freehand login openai` or `OPENAI_API_KEY` |
-| Anthropic Messages | `--provider anthropic` | `freehand login anthropic` or `ANTHROPIC_API_KEY` |
-| OpenAI-compatible Chat Completions | `--provider openai-chat --api-base <url> --api-key-env <VAR>` | the variable you name, or `freehand login --key-env <VAR>` |
+One protocol is built in: OpenAI-compatible Chat Completions (`openai-chat`). By default it talks to the router at
+`https://auto.paymentrequired.com/v1` and picks the model itself (`"model": "auto"`).
 
-Claude subscriptions cannot be used; Claude models need an API key.
-
-Choose a frontier model, such as GPT-6-astra, Claude Opus 5.5 or Gemini 4 Carbon. Freehand leaves the decisions to the
-model; with lower-tier models (GPT-6 Sol, Claude Sonnet 5.5, DeepSeek V4.1 Flash) the paper found each model's
-first-party harness scoring higher.
-
-`"provider": "anthropic"` in `~/.freehand/config.json` makes a provider the default, and so does
-`freehand login anthropic --default`. The first credential you add decides it by itself. A saved key is kept in
-`~/.freehand/auth.json`, which only your account can read; a key in the environment is passed on to commands.
-Every setting is in [config.md](config.md).
+`--api-base <url>` points a run at any compatible service, and `--api-key-env <VAR>` names the variable its key is
+read from (`freehand login --key-env <VAR>` saves one). `--model` and `--effort` choose the model and the reasoning
+effort of a run. For a service you use often, `gateway` in `~/.freehand/config.json` keeps the endpoint and key
+variable, so a run needs no flags. Every setting is in [config.md](config.md).
 
 ## In a session (headless output)
 
@@ -76,15 +66,15 @@ description: Cut a release: bump the version, tag, build, publish.
 Freehand looks in `~/.freehand/skills/`, and in a folder you trust also in `.agents/skills/` and
 `.freehand/skills/` of the repository and of the current directory. The model is told each skill's name,
 description and path, and reads the file itself when a task matches; nothing of a skill is in the context until
-then. `freehand skills` (or `/skills`) lists what a session is told about. Without skills the first message is what
+then. `freehand skills` lists what a session is told about. Without skills the first message is what
 it was. `/NAME` (a skill's name) asks the model to use that skill.
 
 ### Your own commands
 
 A Markdown file in `~/.freehand/commands/` (and, in a folder you trust, in `.freehand/commands/` of the repository)
 is a command named after it, in a headless task: `/fix-issue 42` sends the text of `fix-issue.md`,
-with `42` put in at `$ARGUMENTS` (or after the text). A `description:` between `---` lines at the top is shown in
-the `/` menu. It sends a message as you would type it; Freehand's own commands keep their names.
+with `42` put in at `$ARGUMENTS` (or after the text). A `description:` between `---` lines at the top describes it.
+It sends a message as you would type it.
 
 ## MCP servers
 
@@ -117,12 +107,11 @@ not start (no credentials, no task) and 130 when interrupted.
 
 - `-p -` reads the task from standard input. Standard input is read only when asked for like this.
 - `-c -p TASK` sends TASK as the next message of the most recent session in this directory, and
-  `--resume ID -p TASK` of a given one. The session keeps its provider; `--model` and `--effort` apply to this run.
+  `--resume ID -p TASK` of a given one. The session keeps its endpoint and key; `--model` and `--effort` apply to this run.
 - Nobody is asked whether to trust the folder, so a folder you have not trusted runs without its `AGENTS.md` and
   project skills, and stderr says so when it has them.
-- A task or message that is a slash command of the kind that is a message (your own, a trusted project's, a
-  skill, `/init`, `/review`) is sent as the text it stands for. Freehand's own commands (`/model`, `/undo`, ...)
-  are not part of a headless run.
+- A task that is a slash command (your own, a trusted project's, a skill, `/init`, `/review`) is sent as the text
+  it stands for. There are no built-in interactive commands.
 
 With `--json`, stdout carries one JSON object per line instead:
 
@@ -156,8 +145,6 @@ not trusted cannot add instructions to the model that way. It does not limit wha
 
 What still keeps a mistake small:
 
-- **Undo.** `/undo` and rewinding restore the working directory's files from per-turn snapshots (below). They do not
-  undo anything outside it, anything a command sent over the network, or a `git push`.
 - **Environment.** `shell_environment_policy` in `config.json` keeps variables out of commands, for example
   `{"ignore_default_excludes": false}` to leave out every `*KEY*`, `*SECRET*` and `*TOKEN*` variable
   ([config.md](config.md)).
@@ -165,16 +152,6 @@ What still keeps a mistake small:
   of your own goes (for example, no `git push`).
 
 See the [security model](security.md).
-
-## Undo
-
-Before each of your messages the files are snapshotted into a private repository for the folder, shared by its
-sessions, in `~/.freehand/snapshots/` (in a git repository it reads the project's own objects instead of copying
-them, and never writes to your repository, index or branches); `/undo` restores them, one turn at a time. Files your `.gitignore` excludes are not
-snapshotted, nor are files over 1 MB (data, media, archives) or folders that can be made again (`node_modules`,
-`.venv`, `venv`, `__pycache__`, tool caches); a file left out once stays out for the session. The snapshot is taken
-while the model is first called, so it does not hold the model up; the model's first command waits for it. Undo
-is off when the working directory is your home directory.
 
 ## Files
 
@@ -184,21 +161,8 @@ is off when the working directory is your home directory.
 | `~/.freehand/config.json` | your settings: every key is in [config.md](config.md) |
 | `~/.freehand/AGENTS.md` | your own instructions for every session |
 | `~/.freehand/skills/` | your skills |
-| `~/.freehand/sessions/` | one directory per session: transcript, journal, call trace, its list of snapshots |
-| `~/.freehand/snapshots/` | one repository per folder worked in, holding the snapshots of all its sessions |
+| `~/.freehand/sessions/` | one directory per session: transcript, journal, call trace |
 | `~/.freehand/models.json` | cached model list and context windows |
-
-## Long commands and the prompt cache
-
-While a command runs, Freehand can refresh the Anthropic prompt cache rather than pay to rewrite the conversation
-when its five-minute lifetime ends. By default it repeats the last cached request every 240 seconds from request
-start, with `max_tokens: 0`. It never generates a reply or sends refreshes while waiting for you.
-
-Each refresh is a paid request. Reported usage counts toward the session total and is logged as `cache_keepalive`
-in `log/journal.jsonl`. Freehand skips refreshes when prices are unknown or the cache has already expired, and
-stops refreshing that request on a miss or error. It also stops if the next read would use up the savings or exceed
-`max_cost_usd`. Set `cache_keepalive_s` to `0` or `null` to turn it off, or `cache_keepalive_max` to limit refreshes
-per command.
 
 ## Prices
 
@@ -206,11 +170,6 @@ The cost shown to you and to the model comes from a built-in table of list price
 (`PRICING` in [`runtime/agent.py`](../src/freehand/runtime/agent.py), with the date each block was read). Providers
 change prices; when the table is out of date, set `pricing_per_token` in a session's `config.json`. A model the table
 does not know shows no cost rather than a wrong one.
-
-## Messages sent while the model works
-
-A message you send while the model works waits for its next step: after the command it is running, before it is
-called again. Headless runs do the same.
 
 ### Local images in an edited transcript
 
