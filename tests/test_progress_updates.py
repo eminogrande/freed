@@ -7,9 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from fake_providers import FakeAnthropic, FakeChat, text, tool_use
-from fakes import FakeResponses, call, expected_prompt, load_runtime, make_session, say, transcript
-from freehand.runtime import progress, providers
+from fakes import FakeRouter, call, expected_prompt, load_runtime, make_session, say, transcript
+from freehand.runtime import progress
 
 
 class Clock:
@@ -48,27 +47,17 @@ def test_reminders_wait_for_silence_rearm_and_stop_after_three():
     assert r.note() == progress.REMINDER
 
 
-def fake(provider, steps):
-    """One entry per response: None for tool-only, text for text plus a tool; the last entry is final text."""
+def fake(steps):
+    """One entry per reply: None for a tool call only, text for text plus a tool call; the last entry is final text."""
     script = []
     for i, update in enumerate(steps):
-        final = i == len(steps) - 1
         args = {"command": "printf tool-output"}
-        if provider == providers.RESPONSES:
-            script.append(([say(update)] if update else []) + ([] if final else [call("bash", i, **args)]))
-        elif provider == providers.ANTHROPIC:
-            script.append(([text(update)] if update else []) + ([] if final else [tool_use("bash", i, **args)]))
-        else:
-            entry = {"content": update}
-            if not final:
-                entry["tool_calls"] = [("bash", args)]
-            script.append(entry)
-    return {providers.RESPONSES: FakeResponses, providers.ANTHROPIC: FakeAnthropic,
-            providers.CHAT: FakeChat}[provider](script)
+        script.append(([say(update)] if update else []) + ([] if i == len(steps) - 1 else [call("bash", i, **args)]))
+    return FakeRouter(script)
 
 
-def agent(tmp_path, srv, provider=providers.RESPONSES, **cfg):
-    h = make_session(tmp_path, srv.url, provider=provider, status_line=False, **cfg)
+def agent(tmp_path, srv, **cfg):
+    h = make_session(tmp_path, srv.url, status_line=False, **cfg)
     a = load_runtime(h).Agent(h)
     a.log_to_stderr = False
     a.start()
@@ -76,13 +65,12 @@ def agent(tmp_path, srv, provider=providers.RESPONSES, **cfg):
     return a
 
 
-@pytest.mark.parametrize("provider", [providers.RESPONSES, providers.CHAT, providers.ANTHROPIC])
 @pytest.mark.parametrize("enabled", [False, True])
-def test_opt_in_prompt_and_reminder_reach_all_providers_without_extra_calls(tmp_path, provider, enabled):
-    srv = fake(provider, [None] * 6 + ["Done."])
+def test_opt_in_prompt_and_reminder_reach_the_router_without_extra_calls(tmp_path, enabled):
+    srv = fake([None] * 6 + ["Done."])
     try:
-        a = agent(tmp_path, srv, provider, progress_updates=enabled)
-        original = expected_prompt(a.h, a.provider.image_part)
+        a = agent(tmp_path, srv, progress_updates=enabled)
+        original = expected_prompt(a.h)
         assert a.prompt == original + (progress.PROMPT if enabled else "")
         assert a.submit("check it") == ("replied", "Done.")
         assert len(srv.requests) == 7
@@ -98,7 +86,7 @@ def test_opt_in_prompt_and_reminder_reach_all_providers_without_extra_calls(tmp_
 
 
 def test_unset_preserves_prompt_and_a_final_reply_does_not_trigger_continuation(tmp_path):
-    srv = fake(providers.RESPONSES, ["Done."])
+    srv = fake(["Done."])
     try:
         a = agent(tmp_path, srv)
         assert a.cfg["progress_updates"] is False
@@ -111,7 +99,7 @@ def test_unset_preserves_prompt_and_a_final_reply_does_not_trigger_continuation(
 
 
 def test_updates_and_new_user_turns_reset_silence(tmp_path):
-    srv = fake(providers.RESPONSES, [None] * 4 + ["Found it."] + [None] * 4 + ["Done."])
+    srv = fake([None] * 4 + ["Found it."] + [None] * 4 + ["Done."])
     try:
         a = agent(tmp_path, srv, progress_updates=True)
         assert a.submit("check") == ("replied", "Done.")
@@ -125,7 +113,7 @@ def test_updates_and_new_user_turns_reset_silence(tmp_path):
 def test_elapsed_time_counts_tool_work_but_never_interrupts_it(tmp_path, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(progress.time, "monotonic", clock)
-    srv = fake(providers.RESPONSES, [None, "Done."])
+    srv = fake([None, "Done."])
     try:
         a = agent(tmp_path, srv, progress_updates=True)
         completed = []
@@ -146,7 +134,7 @@ def test_elapsed_time_counts_tool_work_but_never_interrupts_it(tmp_path, monkeyp
 
 
 def test_prompt_reloads_do_not_duplicate_and_disabling_restores_original(tmp_path):
-    srv = fake(providers.RESPONSES, ["Done."])
+    srv = fake(["Done."])
     try:
         a = agent(tmp_path, srv, progress_updates=True)
         a.load_prompt()

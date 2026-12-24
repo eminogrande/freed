@@ -59,10 +59,9 @@ def model_service():
         assert all(path.startswith("/v1/models") for path in paths), paths
 
 
-def configure(service, provider="anthropic"):
-    base = service.base if provider == "anthropic" else service.base + "/v1"
+def configure(service, provider="openai-chat"):
     return connections.mutate({"name": "Discovery fixture", "default": True, "key": "fixture-only",
-                               "config": {"provider": provider, "api_base": base, "auth": "api_key",
+                               "config": {"provider": provider, "api_base": service.base + "/v1", "auth": "api_key",
                                           "model": "fixture-model"}})["id"]
 
 
@@ -72,7 +71,7 @@ def command():
                           capture_output=True, text=True, env=env, timeout=12)
 
 
-@pytest.mark.parametrize("provider", ["anthropic", "openai-chat"])
+@pytest.mark.parametrize("provider", ["openai-chat"])
 @pytest.mark.parametrize("status,code,detail", [(401, "unauthorized", "401"),
                                               (404, "unsupported", "manually"),
                                               (405, "unsupported", "manually")])
@@ -89,7 +88,7 @@ def test_api_and_cli_use_settings_safe_errors(model_service, provider, status, c
 @pytest.mark.parametrize("error", [LookupError(PRIVATE), KeyError(PRIVATE), RuntimeError(PRIVATE),
                                   TimeoutError(PRIVATE), auth.AuthError(PRIVATE)])
 def test_untrusted_exception_text_never_reaches_the_command_line(monkeypatch, capsys, error):
-    connections.mutate({"name": "Fixture", "default": True, "config": {"provider": "anthropic", "auth": "api_key"}})
+    connections.mutate({"name": "Fixture", "default": True, "config": {"provider": "openai-chat", "auth": "api_key"}})
 
     def fail(*args):
         raise error
@@ -99,23 +98,9 @@ def test_untrusted_exception_text_never_reaches_the_command_line(monkeypatch, ca
     assert PRIVATE not in capsys.readouterr().err
 
 
-def test_missing_anthropic_key_keeps_freehands_own_guidance(monkeypatch, capsys):
-    variable = "FREEHAND_FIXTURE_MISSING_MODEL_KEY"
-    monkeypatch.delenv(variable, raising=False)
-    connections.mutate({"name": "Fixture", "default": True, "config": {
-        "provider": "anthropic", "auth": "api_key"}})
-    assert cli.cmd_models(argparse.Namespace(provider=None, sync=False)) == 1
-    assert "freehand login anthropic" in capsys.readouterr().err
-    connections.mutate({"name": "Custom", "default": True, "config": {
-        "provider": "anthropic", "auth": "api_key", "api_key_env": variable,
-        "api_base": "https://anthropic.example/v1"}})
-    assert cli.cmd_models(argparse.Namespace(provider=None, sync=False)) == 1
-    assert variable in capsys.readouterr().err
-
-
 def test_the_models_command_bounds_its_model_requests(monkeypatch, capsys):
-    session.write_settings({"provider": "openai-responses", "auth": "api_key"})
-    monkeypatch.setenv("OPENAI_API_KEY", "fixture-only")
+    session.write_settings({"provider": "openai-chat", "auth": "api_key"})
+    monkeypatch.setenv("NURI_API_KEY", "fixture-only")
     calls = []
 
     def record(name, original, result):
@@ -127,13 +112,12 @@ def test_the_models_command_bounds_its_model_requests(monkeypatch, capsys):
         return wrapped
 
     monkeypatch.setattr(auth, "list_models", record("list", auth.list_models, []))
-    monkeypatch.setattr(session, "refresh_models", record("metadata", session.refresh_models, []))
     assert cli.cmd_models(argparse.Namespace(provider=None, sync=False)) == 0
     assert calls == [("list", 5)]
     assert not capsys.readouterr().err
 
 
-@pytest.mark.parametrize("provider", ["anthropic", "openai-chat"])
+@pytest.mark.parametrize("provider", ["openai-chat"])
 def test_cli_times_out_without_retrying_a_silent_service(model_service, provider):
     configure(model_service, provider)
     model_service.silent = True

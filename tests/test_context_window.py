@@ -6,41 +6,49 @@ from http.server import BaseHTTPRequestHandler
 
 import pytest
 
-from fakes import FakeModelList, FakeResponses, call, developer_texts, say, load_runtime, make_session, send_json, transcript
+from fakes import FakeRouter, call, harness_notes, say, load_runtime, make_session, send_json, transcript
 from freehand import session, ui
 from test_runtime import serve
 
 
 def test_the_model_sees_the_window_in_its_status_line(tmp_path):
-    srv = FakeResponses([[call("bash", 1, command="true")], [say("ok")]])
+    srv = FakeRouter([[call("bash", 1, command="true")], [say("ok")]])
     try:
         h = make_session(tmp_path, srv.url, context_window=500000)
         assert load_runtime(h).Agent(h).run() == 0
     finally:
         srv.close()
-    status = [t for t in developer_texts(transcript(h)) if "[harness] turn 1" in t][0]
+    status = [t for t in harness_notes(transcript(h)) if "[harness] turn 1" in t][0]
     assert "context 1,000 / 500,000 tokens" in status
 
 
 def test_benchmark_sessions_without_a_window_keep_the_old_status_line(tmp_path):
-    srv = FakeResponses([[call("bash", 1, command="true")], [say("ok")]])
+    srv = FakeRouter([[call("bash", 1, command="true")], [say("ok")]])
     try:
         h = make_session(tmp_path, srv.url)
         assert load_runtime(h).Agent(h).run() == 0
     finally:
         srv.close()
-    status = [t for t in developer_texts(transcript(h)) if "[harness] turn 1" in t][0]
+    status = [t for t in harness_notes(transcript(h)) if "[harness] turn 1" in t][0]
     assert "context 1,000 tokens |" in status
 
 
 def test_new_sessions_take_the_window_from_the_cache_then_the_table(tmp_path, monkeypatch):
     d = session.create(tmp_path, interactive=True, overrides={"model": "gpt-6-astra"})
     assert json.loads((d / "config.json").read_text())["context_window"] == 272000
-    fake = FakeModelList()
+    class Models(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            send_json(self, 200, {"data": [{"id": "gpt-6.1-sol", "name": "GPT-6.1 Sol"}]})
+
+    server, url = serve(Models)
     try:
-        session.refresh_models("t", fake.url + "/v1")           # the fake lists gpt-6.1-sol without a window
+        session.refresh_models("t", url + "/v1")            # the fake lists gpt-6.1-sol without a window
     finally:
-        fake.close()
+        server.shutdown()
+        server.server_close()
     cache = json.loads((session.auth.home() / "models.json").read_text())
     assert "gpt-6.1-sol" in cache["models"] and cache["fetched"] > 0
     cache["models"]["gpt-6.1-sol"]["context_window"] = 123456

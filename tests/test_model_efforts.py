@@ -114,10 +114,6 @@ def test_names_said_for_the_levels():
     assert ui.efforts_text(["low", "high", "max"]) == "low, high or max"
 
 
-@pytest.mark.parametrize("model", ["claude-opus-5-5", "claude-haiku-5-5"])
-def test_claude_turns_thinking_off_for_none_instead_of_sending_an_effort_it_rejects(model):
-    params = providers.Anthropic().params(_dummy_agent(model, "https://api.anthropic.com", effort="none"))
-    assert params["thinking"] == {"type": "disabled"} and "output_config" not in params
 
 
 @pytest.mark.parametrize("effort", ["none", "high"])

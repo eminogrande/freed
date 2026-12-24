@@ -65,7 +65,7 @@ except ImportError:                    # run as a script (container mode): its o
     import imagefiles as _images  # noqa: E402
 # Re-exported: the stream helpers live with the providers.
 StreamFailure, StreamInterrupted = _providers.StreamFailure, _providers.StreamInterrupted
-iter_sse, read_stream = _providers.iter_sse, _providers.read_stream
+iter_sse = _providers.iter_sse
 image_mime = _providers.image_mime
 
 VERSION = "0.1.6"
@@ -188,16 +188,13 @@ def base_model(model: Any) -> str:
     return max((k for k in PRICING if low.endswith("-" + k)), key=len, default=slug)
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "model": "gpt-6-astra",
-    "api_base": "https://api.openai.com/v1",
-    "provider": "openai-responses",
-    "api_key_env": "OPENAI_API_KEY",
-    "auth": "auto",
+    "model": "auto",
+    "api_base": _providers.Chat.api_base,
+    "provider": _providers.CHAT,
+    "api_key_env": _providers.Chat.api_key_env,
+    "auth": "api_key",
     "stream": True,
-    "prompt_cache_key": True,
     "reasoning_effort": "high",
-    "reasoning_summary": None,
-    "service_tier": None,
     "progress_updates": False,
     "max_output_tokens": None,
     "parallel_tool_calls": True,
@@ -205,8 +202,6 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "compaction": dict(_compaction.DEFAULTS),
     "workdir": "/app",
     "bash_timeout_s": 120,
-    "cache_keepalive_s": 240,
-    "cache_keepalive_max": None,
     "tool_output_max_chars": 40000,
     "image_max_bytes": 4000000,
     "status_line": True,
@@ -225,29 +220,18 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "stream_idle_timeout_ms": 300000,
     "_doc": {
         "model": "logical model name sent to the API (the proxy at api_base maps it to deployments)",
-        "api_base": "OpenAI-compatible Responses API base URL including the version; POST {api_base}/responses",
-        "provider": "openai-responses | anthropic | openai-chat: the API, and the native format of transcript.json",
+        "api_base": "OpenAI-compatible router base URL including /v1",
+        "provider": "openai-chat uses Chat Completions messages in transcript.json",
         "api_key_env": "environment variable holding the API key; unset = no key (e.g. behind a proxy)",
-        "auth": "auto | api_key | google | none: auto sends the API key from api_key_env when there is one, "
-                "otherwise no Authorization header; google sends an access token from the Google Cloud sign-in "
-                "(Vertex AI)",
-        "stream": "stream responses as server-sent events",
-        "prompt_cache_key": "send the session ID as prompt_cache_key and as the session_id header, so the provider routes "
-                            "every turn of the session to the same prompt cache",
+        "auth": "auto (the API key when there is one) | api_key | none for an endpoint that needs no key",
+        "stream": "stream replies as server-sent events",
         "reasoning_effort": "low | medium | high: reasoning effort of every model call",
-        "reasoning_summary": "auto | concise | detailed: ask for reasoning summaries to show the person; null = none",
-        "service_tier": "openai-responses: processing tier sent unchanged, e.g. priority; null = omit the field",
         "progress_updates": "progress instructions and bounded silence reminders; interactive sessions default to true",
         "max_output_tokens": "cap on output tokens per model call; null = no cap",
         "parallel_tool_calls": "whether the model may emit several tool calls in one turn (they run in order)",
-        "keep_reasoning_items": "keep encrypted reasoning items in the transcript (continuity of reasoning across turns)",
+        "keep_reasoning_items": "keep the model's reasoning in the transcript (sent back where the model takes it)",
         "workdir": "cwd of bash and the base for relative paths",
         "bash_timeout_s": "default seconds before a bash command is killed (bash may pass timeout_s per call)",
-        "cache_keepalive_s": "anthropic: while a command runs, refresh the prompt cache this many seconds after the "
-                             "last request began, so that a wait longer than the cache's five-minute lifetime does "
-                             "not make the next call write the whole context again; null or 0 = never",
-        "cache_keepalive_max": "most refreshes during one command; null = as many as cost less than writing the "
-                               "context again at the model's prices",
         "tool_output_max_chars": "a tool result longer than this is truncated in the middle in the transcript; "
                                  "the full text is saved under log/outputs/",
         "image_max_bytes": "largest image file attached from the person's message (pasted, dropped or named)",
@@ -272,6 +256,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
                     "requested as gw/gpt-6-astra@team-a (LiteLLM deployment names); null = the gateway picks",
     },
 }
+
 
 def tool_specs(user: str = "root", *, interactive: bool = True) -> list[dict[str, Any]]:
     """The one tool, bash. Its description names the account commands run as (root in most task containers)."""
@@ -507,41 +492,6 @@ def viewed_images(before: list[Any], after: list[Any]) -> list[dict[str, int]] |
     return [image_size(d) for d in added]
 
 
-def strip_image_parts(items: list[dict[str, Any]]) -> int:
-    """Replace every input_image part in *items* with a short text stand-in. Returns how many were removed."""
-    removed = 0
-    for it in items:
-        content = it.get("content")
-        if not isinstance(content, list):
-            continue
-        kept: list[dict[str, Any]] = []
-        for part in content:
-            if isinstance(part, dict) and part.get("type") == "input_image":
-                removed += 1
-                kept.append({"type": "input_text", "text": "[harness] an attached image was removed because the API "
-                                                           "rejected it as invalid image data]"})
-            else:
-                kept.append(part)
-        it["content"] = kept
-    return removed
-
-
-def strip_reasoning_items(items: list[dict[str, Any]]) -> int:
-    """Remove every reasoning item from *items* in place. Returns how many were removed."""
-    kept = [it for it in items if it.get("type") != "reasoning"]
-    removed = len(items) - len(kept)
-    items[:] = kept
-    return removed
-
-
-def dev_message(text: str) -> dict[str, Any]:
-    return {"type": "message", "role": "developer", "content": [{"type": "input_text", "text": text}]}
-
-
-def user_message(parts: list[dict[str, Any]]) -> dict[str, Any]:
-    return {"type": "message", "role": "user", "content": parts}
-
-
 def truncate_middle(text: str, limit: int, full_path: str | None) -> str:
     if limit <= 0 or len(text) <= limit:
         return text
@@ -737,11 +687,6 @@ class Agent:
         self._summary = ""                              # the reasoning summary part being streamed
         self._compacting = False
         self._summary_request: Any = None
-        self.request_ends: list[int] = []               # message counts of the last requests (Claude cache points)
-        self._last_wire: dict[str, Any] | None = None  # exact cached prefix, only while running tools
-        self._cache_t0 = 0.0
-        self._last_cache_tokens = 0
-        self._keepalive_off = False
         self.observer: Callable[[str, dict[str, Any]], Any] | None = None   # a display: model calls, tools, edits, logs
         self.pre_bash_hook: Callable[[str], str | None] | None = None
         self.post_bash_hook: Callable[[str, int, float], Any] | None = None
@@ -887,7 +832,7 @@ class Agent:
         cfg = dict(DEFAULT_CONFIG)
         cfg.update(data)
         if not data.get("api_key_env"):
-            # Not DEFAULT_CONFIG's OPENAI_API_KEY for a config that names none: key_env() decides, by the address.
+            # Not the router key for a config that names none: key_env() decides, by the address.
             cfg["api_key_env"] = None
         self.cfg = cfg
 
@@ -905,38 +850,7 @@ class Agent:
         if self.cfg.get("progress_updates") is True:
             self.prompt += _progress.PROMPT
 
-    def switch_api(self, model: str, provider: str, **settings: Any) -> None:
-        """Interactive, between turns: move the session to another API (a /model pick of a model that another API
-        serves, e.g. Claude after GPT through one gateway). transcript.json is converted to that API's format, earlier
-        reasoning is left out (it only verifies for the model that wrote it), and the model is told."""
-        self.load_transcript_if_edited(when="between turns")
-        old = self.provider.name
-        items = _providers.convert(_images.capture(self), old, provider)
-        if items is None:
-            raise ValueError(f"a session cannot move from {old} to {provider}; start a new one with /new")
-        before, previous = len(self.items), self.cfg.get("model")
-        self.items = items
-        self.cfg.update(model=model, provider=provider, **settings)
-        if hasattr(self.provider, "close"):
-            self.provider.close()
-        self.provider = _providers.get(provider)
-        self.load_prompt()                               # the image note names the new format
-        self.request_ends = []
-        self._last_wire, self._keepalive_off = None, False
-        self.edited_pending = False
-        if before:
-            self.notes.append(f"[harness] the person switched the model from {previous} to {model}. "
-                              f"{self.h / 'transcript.json'} was converted to the "
-                              f"{_providers.FORMAT_NAMES.get(provider, provider)} API format; earlier reasoning could "
-                              f"not be carried over.")
-            self.journal("api_switch", model=model, before=old, after=provider, items_before=before,
-                         items_after=len(items))
-            self.save_transcript()
-            self.save_meta()
-
     def append_note(self, text: str) -> None:
-        """A harness note to the model: a developer message, on Claude a mid-conversation system message where the
-        model takes one (else user text), on Chat Completions user text."""
         self.provider.add_note(self, text)
 
     def flush_notes(self) -> None:
@@ -1105,11 +1019,10 @@ class Agent:
         return bool(meta or self.items)
 
     # ---- model ------------------------------------------------------------------------------------------------------ #
-    def credentials(self, force_refresh: bool = False) -> tuple[str | None, str]:
-        """The secret for the next call and which credential it is: "google", "api_key" or "none"."""
-        mode = str(self.cfg.get("auth") or "auto")
-        if mode == "google":
-            return _auth.google_token(force_refresh), "google"
+    def credentials(self) -> tuple[str | None, str]:
+        mode = self.cfg.get("auth") or "api_key"
+        if mode not in ("api_key", "auto", "none"):
+            raise _auth.NeedLogin("Chat Completions requires API-key authentication or auth=none.")
         if mode in ("auto", "api_key"):
             key = _providers.request_key(_providers.key_env(self.cfg, self.provider))
             if key:
@@ -1143,7 +1056,6 @@ class Agent:
         self._req, self._summary = None, ""
         self._pending_summaries = []
         self._response_started = False
-        self._last_transport = "http"
         try:
             out = self.provider.send(self._summary_request or self, token, kind)
         except BaseException as exc:
@@ -1229,8 +1141,7 @@ class Agent:
                 # nothing was sent to refuse: the provider's own key stays with the provider's own address
                 return (f"{host} asked for an API key and none was sent (HTTP 401): {detail} Name the variable that "
                         'holds the key for this address with --api-key-env (or "api_key_env" in config.json).')
-            fix = f"Check the key in ${env}, or save a new one with {self.login_hint}."
-            return f"{host} did not accept the API key (HTTP 401): {detail} {fix}"
+            return f"{host} did not accept the API key (HTTP 401): {detail} Check the key in ${env}."
         if status == 402 or exc.code == "insufficient_quota":
             return f"{host} says the account has no credit or quota left (HTTP {status}): {detail}"
         if status == 403:
@@ -1249,7 +1160,6 @@ class Agent:
         return f"{host} answered HTTP {status}: {detail}"
 
     def call_model(self) -> dict[str, Any]:
-        force_refresh = refreshed = False
         unreadable = retries = connection_retries = 0
         limit = self._retry_limit("stream_max_retries")
         self._retry_waited = 0.0
@@ -1257,18 +1167,7 @@ class Agent:
         while True:
             self._check_cancel()
             retry_after, status, detail = None, None, ""
-            try:
-                token, kind = self.credentials(force_refresh)
-            except _auth.NeedLogin:
-                raise
-            except _auth.AuthError as exc:
-                self._check_cancel()
-                if retries >= limit or not self._backoff(retry_delay(retries), f"sign-in refresh: {exc}", retries,
-                                                         max_retries=limit):
-                    raise self._gave_up(exc) from None
-                retries += 1
-                continue
-            force_refresh = False
+            token, kind = self.credentials()
             self.meta["auth"] = kind
             try:
                 return self._send_request(token, kind)
@@ -1282,9 +1181,6 @@ class Agent:
             except _providers.HTTPStatusError as exc:
                 self._check_cancel()
                 last = ModelError(exc.status, exc.body)
-                if exc.status == 401 and kind == "google" and not refreshed:
-                    refreshed = force_refresh = True
-                    continue
                 if last.code in NON_RETRYABLE_CODES:
                     raise last from None
                 # HTTP 5xx has already used its request retries. Only server advice permits another batch.
@@ -1350,7 +1246,7 @@ class Agent:
         pr = self.cfg.get("pricing_per_token") or PRICING.get(base_model(model)) or cached_pricing(model) or {}
         return pr["long"] if pr.get("long") and inp > int(pr.get("long_above") or LONG_CONTEXT_ABOVE) else pr
 
-    def account(self, resp: dict[str, Any], *, keepalive: bool = False) -> None:
+    def account(self, resp: dict[str, Any]) -> None:
         u = resp.get("usage") or {}
         inp = int(u.get("input_tokens") or 0)
         cached = int(((u.get("input_tokens_details") or {}).get("cached_tokens")) or 0)
@@ -1379,16 +1275,6 @@ class Agent:
         m["output_tokens"] += out
         m["reasoning_tokens"] += reasoning
         m["cost_usd"] = round(m["cost_usd"] + cost, 6)
-        if keepalive:
-            # Even a partial rewrite can cost more than many reads. Don't pay for another one.
-            hit = cached >= self._last_cache_tokens and not written and not out
-            if not hit:
-                self._last_wire = None
-            m["cache_keepalives"] = m.get("cache_keepalives", 0) + 1
-            m["cache_keepalive_cost_usd"] = round(m.get("cache_keepalive_cost_usd", 0.0) + cost, 6)
-            self.journal("cache_keepalive", ok=True, hit=hit, input_tokens=inp, cached_tokens=cached,
-                         cache_write_tokens=written, output_tokens=out, cost_usd=round(cost, 6) if has_cost else None)
-            return
         m["model_calls"] += 1
         m["last_context_tokens"] = inp
         self.context_est = None
@@ -1447,7 +1333,7 @@ class Agent:
                 # A split summary can have spent the budget on its first part.
                 if stop := self._budget_stop():
                     raise ValueError(stop)
-                content = _compaction.prompt(messages, self.provider, previous, split)
+                content = _compaction.prompt(messages, previous, split)
                 request.items = [self.provider.user([{"type": "input_text", "text": content}])]
                 cap = int(original_cfg.get("max_output_tokens") or 16384)
                 window = original_cfg.get("context_window")
@@ -1489,10 +1375,6 @@ class Agent:
             self.save_meta()
         self._check_cancel()
         kept = prepared["kept"]
-        if self.provider.name == _providers.ANTHROPIC:
-            # Thinking is bound to the old prefix. Strip it only on copies: the archive and rollback need the original.
-            kept = [item.copy() for item in kept]
-            self.provider.strip_reasoning(kept)
         replacement = [self.provider.user([{"type": "input_text", "text":
                                            _compaction.PREFIX + summary + _compaction.SUFFIX}]), *kept]
         if not summary or _compaction.estimate(replacement) >= _compaction.estimate(original):
@@ -1507,7 +1389,6 @@ class Agent:
         write_json(archive, {"items": original})
         self.trace.edit(self.meta["turn"], "compaction", original, replacement)
         self.items = replacement
-        self.request_ends = []
         self.meta.pop("compaction_usage", None)
         self.context_est = _compaction.context_tokens(self)
         self.edited_pending = True
@@ -1559,7 +1440,7 @@ class Agent:
                 _osutil.kill_tree(p)
             killed = False
             try:
-                rc = self._wait_command(p, timeout)
+                rc = _osutil.wait(p, timeout=timeout)
             except KeyboardInterrupt:          # the person interrupted: the command's own session never sees Ctrl-C
                 _osutil.kill_tree(p)
                 p.wait()
@@ -1594,76 +1475,6 @@ class Agent:
         shown = truncate_middle(text, int(self.cfg.get("tool_output_max_chars") or 40000), str(outfile))
         tail = f"[killed after {timeout}s timeout]" if killed else f"[exit {rc}, {dur:.1f}s]"
         return (shown.rstrip("\n") + "\n" if shown.strip() else "") + tail
-
-    def _wait_command(self, p: subprocess.Popen, timeout: int) -> int:
-        deadline = time.monotonic() + timeout
-        interval = self.cfg.get("cache_keepalive_s")
-        if not self._last_wire or type(interval) not in (int, float) or not 0 < interval < 300:
-            return _osutil.wait(p, timeout=timeout)
-        rates = self._rates(self.meta["last_context_tokens"])
-        read = float(rates.get("cached_input") or 0)
-        write = float(rates.get("cache_write", rates.get("input")) or 0)
-        if not 0 < read < write:
-            return _osutil.wait(p, timeout=timeout)
-        # A refresh is only useful while its cost is less than the write it can save.
-        cap = self.cfg.get("cache_keepalive_max")
-        stop_at = self.meta["cost_usd"] + self._last_cache_tokens * (write - read)
-        budget = self.cfg.get("max_cost_usd")
-        for _ in range(cap if isinstance(cap, int) else 200):
-            due = max(0.0, self._cache_t0 + interval - time.monotonic())
-            if not self._last_wire or due >= deadline - time.monotonic():
-                break
-            try:
-                return _osutil.wait(p, timeout=due)
-            except subprocess.TimeoutExpired:
-                pass
-            after = self.meta["cost_usd"] + self._last_cache_tokens * read
-            if after >= stop_at or (budget and after > float(budget)):
-                break
-            if time.monotonic() - self._cache_t0 >= 300:  # already expired: refreshing would buy another write
-                break
-            if self._cancel.is_set() or p.poll() is not None or time.monotonic() >= deadline:
-                break
-            try:
-                self._refresh_cache(p, deadline)
-            except Exception as exc:  # noqa: BLE001 -- even failure to start the worker must not abandon the process
-                self._last_wire = None
-                self.log(f"prompt cache keep-alive failed ({exc.__class__.__name__})")
-        return _osutil.wait(p, timeout=max(0.0, deadline - time.monotonic()))
-
-    def _refresh_cache(self, p: subprocess.Popen, deadline: float) -> None:
-        # Only the command's owner updates the session. A stalled request must never delay killing the process.
-        wire, refresh = self._last_wire, self.provider.keepalive
-        usage, status = None, None
-
-        def send() -> None:
-            nonlocal usage, status
-            try:
-                token, _ = self.credentials()
-                if token:
-                    usage = refresh(self, token, wire, tracker)
-            except Exception as exc:  # noqa: BLE001 -- don't log provider error bodies or fail the command
-                status = getattr(exc, "status_code", None)
-
-        self._cache_t0 = time.monotonic()
-        with _providers._SocketTracker(self) as tracker:
-            worker = threading.Thread(target=send, daemon=True)
-            worker.start()
-            try:
-                while worker.is_alive():
-                    left = deadline - time.monotonic()
-                    if left <= 0 or self._cancel.is_set() or p.poll() is not None:
-                        self._last_wire = None
-                        return
-                    worker.join(min(left, 0.05))
-            finally:
-                tracker.abort()
-        if usage is None:
-            self._last_wire = None
-            self._keepalive_off = status in (400, 404, 422)
-            self.journal("cache_keepalive", ok=False, status=status)
-            return
-        self.account({"usage": usage}, keepalive=True)
 
     @contextlib.contextmanager
     def _session_lock(self) -> Iterator[None]:
@@ -1941,8 +1752,6 @@ class Agent:
                 self.notes.append(f"[harness] the model response was cut off: {json.dumps(resp.get('incomplete_details'))}")
             if reply:
                 self.journal("assistant", text=reply)
-            if resp.get("input_transformations"):        # Anthropic: thinking blocks the API dropped (e.g. after edits)
-                self.journal("input_transformations", entries=resp["input_transformations"])
             for k, call in enumerate(calls, 1):
                 self._check_cancel()
                 name = call.get("name")

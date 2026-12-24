@@ -61,6 +61,7 @@ def doing(event: dict[str, Any], was: dict[str, Any] | None) -> dict[str, Any] |
         return None
     return was
 
+
 class ControlError(Exception):
     """Something the person has to know about before a turn can start; the message is for them, *detail* (what a
     tool said) for a bug report."""
@@ -307,7 +308,7 @@ class Controller:
                 "efforts": session.model_efforts(cfg, self.pending.get("model") or cfg.get("model")),
                 "compaction": cfg.get("compaction"), "progress_updates": cfg.get("progress_updates") is True,
                 "next_question": cfg.get("next_question") is True, "suggestion_turn": self.suggestion_turn,
-                "provider": cfg.get("provider") or "openai-responses", "models_scope": ui.models_scope(cfg),
+                "provider": cfg.get("provider") or "openai-chat", "models_scope": ui.models_scope(cfg),
                 # which saved connection it runs on: the picker keeps recent and favorite models per connection
                 "connection": cfg.get("connection_id") or "current",
                 "account": self.account(), "service": ui.service_text(cfg, str(m.get("auth") or "")),
@@ -356,11 +357,9 @@ class Controller:
         """How this session signs its requests, in the page's words: the terminal's commands are not where a person
         in the browser signs in, and a service of its own address that needs no key is not "not signed in"."""
         text = ui.plan_text(self.agent)
-        if session.credentials_problem(self.agent.cfg) is None and (text.startswith("Not signed in")
-                                                                     or text.endswith(("no API key", ui.NAME_A_KEY))):
+        if session.credentials_problem(self.agent.cfg) is None and text.endswith("no API key"):
             return f"Using {self.agent.cfg.get('api_base') or 'the configured service'}"
-        return (text.replace("/login, or set", "sign in under Settings, or set")
-                .replace("no key: freehand login anthropic", "no key: add one under Settings"))
+        return text.replace("/login, or set", "sign in under Settings, or set")
 
     # ---- another process at work on this session ------------------------------------------------------------------ #
     def _journal_size(self) -> int:
@@ -1159,14 +1158,6 @@ class Controller:
         self.suggestions.cancel()
         changes: dict[str, Any] = {key: value}
         if key == "model":
-            gw = self.agent.cfg.get("gateway")
-            route = session.gateway_route(value, gw) if gw else None
-            if route and route["provider"] != self.agent.provider.name:
-                try:                                 # e.g. GPT -> Claude through one gateway: another transcript format
-                    self.agent.switch_api(value, **route)
-                except ValueError as exc:
-                    raise ControlError(str(exc)) from None
-                changes.update(route)
             changes.update(session.model_changes(self.agent.cfg, value))
         cfg = json.loads(osutil.read_text((self.dir / "config.json")))
         cfg.update(changes)

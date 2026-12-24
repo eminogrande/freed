@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler
 
 import pytest
 
-from fakes import load_runtime, make_session, meta, say, send_json, send_sse, stream_events
+from fakes import load_runtime, make_session, meta, reply_chunks, say, send_json, send_chunks
 from freehand import cli, session
 from test_runtime import serve
 
@@ -49,7 +49,7 @@ def run_against(tmp_path, handler, **config):
 
 @pytest.mark.parametrize("status, body, expected", [
     (401, {"error": {"message": "Incorrect API key provided: sk-te****1234.", "code": "invalid_api_key"}},
-     ["did not accept the API key (HTTP 401): Incorrect API key provided", "$OPENAI_API_KEY", "freehand login"]),
+     ["did not accept the API key (HTTP 401): Incorrect API key provided", "$OPENAI_API_KEY"]),
     (402, {"error": {"message": "Add credits at https://example.com/credits", "code": 402}},
      ["no credit or quota left (HTTP 402): Add credits at https://example.com/credits"]),
     (403, [{"error": {"message": "User location is not supported.", "status": "FAILED_PRECONDITION"}}],
@@ -105,7 +105,8 @@ def test_headless_errors_go_to_stderr_and_json_still_ends_with_a_result(tmp_path
     monkeypatch.chdir(tmp_path)
     assert cli.main(["-p", "hi", "--json"]) == 2                       # no credentials: nothing is sent
     last = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
-    assert last["type"] == "result" and last["status"] == "error" and "OPENAI_API_KEY" in last["summary"]
+    assert last["type"] == "result" and last["status"] == "error"
+    assert "No router API key" in last["summary"] and "NURI_API_KEY" in last["summary"]
     server, url = serve(failing(401, {"error": {"message": "bad key"}}, []))
     try:
         session.save_setting("api_base", url)
@@ -135,11 +136,8 @@ def test_a_reply_cut_off_and_retried_is_said_once_and_the_whole_reply_follows(tm
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
             hits.append(1)
-            reply = {"id": "r1", "status": "completed", "model": "fake",
-                     "usage": {"input_tokens": 1, "output_tokens": 1},
-                     "output": [say("Hello there, the first paragraph.\n\nAnd the second one.")]}
-            events = list(stream_events(reply))
-            send_sse(self, events[:-2] if len(hits) == 1 else events)
+            chunks = reply_chunks([say("Hello there, the first paragraph.\n\nAnd the second one.")])
+            send_chunks(self, chunks[:-3] if len(hits) == 1 else chunks)       # the first stream ends early
 
     server, url = serve(Handler)
     out = io.StringIO()

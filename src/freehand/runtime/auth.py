@@ -1,20 +1,13 @@
-"""Credentials for model requests: the home directory, API keys saved in auth.json and the Google Cloud sign-in
-(Vertex AI only), plus the small HTTP helpers the runtime shares.
-
-Standard library only, Python 3.9+.
-"""
+"""API key storage and HTTP transport for the router."""
 from __future__ import annotations
 
 import contextlib
 import http.client
-import importlib.util
 import json
 import os
-import threading
-import urllib.error
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Iterator
 
 try:
     from . import osutil as _osutil
@@ -32,11 +25,11 @@ USER_AGENT = f"freehand/{_version}" if _version else "freehand"
 
 
 class AuthError(Exception):
-    """An authentication or refresh problem; temporary unless it is a NeedLogin."""
+    """A sign-in or refresh problem; temporary unless it is a NeedLogin."""
 
 
 class NeedLogin(AuthError):
-    """No usable credentials: the key is missing or cannot be used."""
+    """No usable credentials: the user has to run `freehand login`."""
 
 
 _PRIVATE_HOMES: set[str] = set()
@@ -108,16 +101,6 @@ def api_opener(*, track: Callable[[Any], Any] | None = None,
     return urllib.request.build_opener(_NoRedirect, _HTTPHandler(), _HTTPSHandler())
 
 
-def post_form(url: str, fields: dict[str, str], timeout: float = 60) -> dict[str, Any]:
-    import urllib.parse
-    req = urllib.request.Request(url, data=urllib.parse.urlencode(fields).encode(), method="POST", headers={
-        "Content-Type": "application/x-www-form-urlencoded", "Accept": "application/json",
-        "User-Agent": USER_AGENT})
-    with api_opener().open(req, timeout=timeout) as resp:
-        raw = resp.read()
-    return json.loads(raw) if raw.strip() else {}
-
-
 def get_json(url: str, token: str | None = None, timeout: float = 60) -> Any:
     headers = {"Accept": "application/json", "User-Agent": USER_AGENT}
     if token:
@@ -128,7 +111,7 @@ def get_json(url: str, token: str | None = None, timeout: float = 60) -> Any:
 
 # ----------------------------------------------------------------------------------------------------------------- #
 class Store:
-    """auth.json: API keys saved with `freehand login` (or the web page), plus a stable per-install host ID."""
+    """Store named keys privately, preserving unrelated fields in existing files."""
 
     def __init__(self, root: Path | None = None) -> None:
         self.root = Path(root) if root else home()
@@ -156,8 +139,6 @@ class Store:
         self._write_private(self.path, json.dumps(data, indent=1) + "\n")
 
     def api_keys(self) -> dict[str, str]:
-        """API keys saved with `freehand login <provider>`, each under the name of the environment variable it
-        stands in for (OPENAI_API_KEY, ANTHROPIC_API_KEY, ...)."""
         try:
             keys = self.load().get("api_keys")
         except (OSError, ValueError):
@@ -166,96 +147,31 @@ class Store:
 
     def set_api_key(self, name: str, value: str | None) -> bool:
         """Save a key under *name*, or remove it with None. Returns whether anything changed."""
-        data = self.load()
-        keys = data.get("api_keys") if isinstance(data.get("api_keys"), dict) else {}
-        if value is None and name not in keys:
-            return False
-        if value is None:
-            keys.pop(name)
-        else:
-            keys[name] = value
-        data["api_keys"] = keys
-        self.save(data)
-        return True
+        with self._locked():
+            data = self.load()
+            keys = data.get("api_keys") if isinstance(data.get("api_keys"), dict) else {}
+            if value is None and name not in keys:
+                return False
+            if value is None:
+                keys.pop(name)
+            else:
+                keys[name] = value
+            data["api_keys"] = keys
+            self.save(data)
+            return True
+
+    @contextlib.contextmanager
+    def _locked(self) -> Iterator[None]:
+        """Serialize key updates across processes."""
+        self.root.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with open(self.root / "auth.lock", "a") as f:
+            _osutil.lock(f)
+            try:
+                yield
+            finally:
+                _osutil.unlock(f)
 
 
-def list_models(token: str, api_base: str, timeout: float = 5) -> list[dict[str, Any]]:
-    """Models this credential may use, in the server's order."""
+def list_models(token: str | None, api_base: str, timeout: float = 5) -> list[dict[str, Any]]:
     data = get_json(f"{api_base.rstrip('/')}/models", token, timeout=timeout)
-    if isinstance(data.get("models"), list):
-        return [{"slug": m.get("slug"), "name": m.get("display_name") or m.get("slug")}
-                for m in data["models"] if m.get("visibility", "list") == "list" and m.get("slug")]
-    return [{"slug": m.get("id"), "name": m.get("id")} for m in data.get("data") or [] if m.get("id")]
-
-
-# ---- Google Cloud (Vertex AI) -------------------------------------------------------------------------------------- #
-# Vertex AI takes no API key: requests carry an access token from the person's Google sign-in (Application Default
-# Credentials: `gcloud auth application-default login`, a service account's file, or the metadata server of a Google
-# machine). Google's own library reads and refreshes it; it is an optional dependency, imported only here, so that
-# this module still imports with nothing but the standard library.
-GOOGLE_INSTALL = "Vertex AI needs Google's sign-in library: pip install 'freehand-ai[vertex]'"
-GOOGLE_LOGIN = "Not signed in to Google Cloud. Run `gcloud auth application-default login`."
-GOOGLE_SCOPES = ("https://www.googleapis.com/auth/cloud-platform",)
-_google: dict[str, Any] = {}
-_google_lock = threading.Lock()
-
-
-def google_credentials_file() -> Path | None:
-    """Where Application Default Credentials are kept on this machine, when they are; None on a Google machine that
-    has only its metadata server."""
-    named = os.environ.get("GOOGLE_APPLICATION_CREDENTIALS")
-    if named:
-        return Path(named).expanduser()
-    if os.environ.get("CLOUDSDK_CONFIG"):                 # as google-auth does: named first
-        root = Path(os.environ["CLOUDSDK_CONFIG"])
-    else:
-        root = Path.home() / ".config" / "gcloud"
-    found = root / "application_default_credentials.json"
-    return found if found.is_file() else None
-
-
-def google_installed() -> bool:
-    """Whether Google's sign-in library is there to import (`freehand-ai[vertex]`), without importing it."""
-    try:
-        return importlib.util.find_spec("google.auth") is not None
-    except (ImportError, ValueError):       # no "google" package at all, or one without a spec
-        return False
-
-
-def google_problem() -> str | None:
-    """Why there is no Google sign-in to use, in words for the person; None when there seems to be one. Reads files
-    only: whether the sign-in still works is learned when a token is asked for."""
-    if not google_installed():
-        return GOOGLE_INSTALL
-    if os.environ.get("GOOGLE_APPLICATION_CREDENTIALS") and not google_credentials_file().is_file():
-        return f"GOOGLE_APPLICATION_CREDENTIALS names {google_credentials_file()}, which does not exist."
-    return None if google_credentials_file() else GOOGLE_LOGIN
-
-
-def google_token(force_refresh: bool = False) -> str:
-    """An access token from the Google sign-in, refreshed when it is about to expire (they last an hour) or when
-    *force_refresh* (the service refused the last one). NeedLogin when there is none to use; AuthError when Google
-    could not be reached, which is worth retrying."""
-    try:
-        import google.auth
-        import google.auth.exceptions
-        import google.auth.transport.requests
-    except ImportError:
-        raise NeedLogin(GOOGLE_INSTALL) from None
-    with _google_lock:
-        try:
-            creds = _google.get("credentials")
-            if creds is None:
-                creds, _ = google.auth.default(scopes=list(GOOGLE_SCOPES))
-                _google["credentials"] = creds
-            if force_refresh or not creds.valid or not creds.token:
-                creds.refresh(google.auth.transport.requests.Request())
-        except google.auth.exceptions.DefaultCredentialsError:
-            raise NeedLogin(GOOGLE_LOGIN) from None
-        except google.auth.exceptions.RefreshError as exc:
-            _google.clear()                 # a revoked or expired sign-in: read it again once the person renews it
-            raise NeedLogin(f"The Google sign-in could not be refreshed ({exc}). Run "
-                            "`gcloud auth application-default login`.") from None
-        except google.auth.exceptions.TransportError as exc:
-            raise AuthError(f"Google's sign-in service could not be reached: {exc}") from None
-        return str(creds.token)
+    return [{"slug": m["id"], "name": m["id"]} for m in data.get("data") or [] if m.get("id")]

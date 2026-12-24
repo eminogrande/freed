@@ -8,7 +8,7 @@ import sys
 
 import pytest
 
-from fakes import FakeResponses, call, meta, say
+from fakes import FakeRouter, call, meta, say, user_texts
 from freehand import cli, session
 from freehand.runtime import auth, providers
 
@@ -45,68 +45,71 @@ def test_a_setting_is_saved_next_to_the_others(isolated_home):
 
 # ---- credentials --------------------------------------------------------------------------------------------------- #
 def test_print_mode_without_credentials_says_how_to_get_them_and_sends_nothing(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("NURI_API_KEY", raising=False)
     monkeypatch.chdir(tmp_path)
     assert cli.main(["-p", "say hi"]) == 2
     err = capsys.readouterr().err
-    assert "freehand login " in err and "freehand login openai" in err and "freehand login anthropic" in err
-    assert cli.main(["--provider", "anthropic", "-p", "say hi"]) == 2
-    assert "freehand login anthropic" in capsys.readouterr().err
+    assert "freehand login" in err and "NURI_API_KEY" in err
     assert not list(session.sessions_dir().iterdir())                         # no session is left behind
 
 
 def test_a_gateway_or_a_local_server_needs_no_credentials():
-    assert session.credentials_problem({"provider": "openai-responses", "api_base": "http://127.0.0.1:4000/v1"}) is None
     assert session.credentials_problem({"provider": "openai-chat", "api_base": "http://127.0.0.1:11434/v1"}) is None
-    assert session.credentials_problem({"provider": "openai-responses", "auth": "none"}) is None
-    assert "freehand login" in session.credentials_problem({"provider": "openai-responses"})
+    assert session.credentials_problem({"provider": "openai-chat", "auth": "none"}) is None
+    assert "freehand login" in session.credentials_problem({"provider": "openai-chat"})
 
 
 def test_a_saved_api_key_signs_requests_and_is_never_printed(tmp_path, monkeypatch, capsys, isolated_home):
+    env = providers.Chat.api_key_env
     monkeypatch.setattr(sys, "stdin", io.StringIO("sk-saved-key\n"))
-    assert cli.main(["login", "openai"]) == 0
+    assert cli.main(["login"]) == 0
     assert stat.S_IMODE((isolated_home / "auth.json").stat().st_mode) == 0o600
-    assert providers.api_key("OPENAI_API_KEY") == "sk-saved-key"
-    assert session.credentials_problem({"provider": "openai-responses"}) is None
+    assert providers.api_key(env) == "sk-saved-key"
+    assert session.credentials_problem({"provider": "openai-chat"}) is None
     assert cli.main(["status"]) == 0
     out = capsys.readouterr()
-    assert "API key OPENAI_API_KEY: saved" in out.out and "sk-saved-key" not in out.out + out.err
+    assert f"API key {env}: saved" in out.out and "sk-saved-key" not in out.out + out.err
 
-    srv = FakeResponses([[say("hi")]])
+    srv = FakeRouter([[say("hi")]])
     try:
         session.save_setting("api_base", srv.url)
-        session.save_setting("api_key_env", "OPENAI_API_KEY")       # named: another address is not sent it otherwise
+        session.save_setting("api_key_env", env)                 # named: another address is not sent it otherwise
         monkeypatch.chdir(tmp_path)
         assert cli.main(["-p", "say hi"]) == 0
         assert srv.headers[0]["Authorization"] == "Bearer sk-saved-key"
-        monkeypatch.setenv("OPENAI_API_KEY", "sk-from-env")                   # the environment comes first
+        monkeypatch.setenv(env, "sk-from-env")                              # the environment comes first
         assert cli.main(["-p", "say hi"]) == 0
         assert srv.headers[1]["Authorization"] == "Bearer sk-from-env"
     finally:
         srv.close()
 
-    assert cli.main(["logout", "openai"]) == 0 and "Removed" in capsys.readouterr().out
+    assert cli.main(["logout"]) == 0 and "Removed" in capsys.readouterr().out
     assert auth.Store().api_keys() == {}
 
 
-def test_the_only_credential_decides_the_provider_of_new_sessions(tmp_path, monkeypatch, capsys):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    session.save_setting("model", "gpt-6-astra")                              # set for the provider before it
-    monkeypatch.setattr(sys, "stdin", io.StringIO("sk-ant-saved\n"))
-    assert cli.main(["login", "anthropic"]) == 0
-    assert "New sessions use Anthropic" in capsys.readouterr().out
-    settings = session.load_settings()
-    assert settings["provider"] == "anthropic" and "model" not in settings
-    assert settings["connections"]["current"]["config"]["model"] == "gpt-6-astra"
+def test_the_router_key_makes_new_sessions_use_the_router(tmp_path, monkeypatch, capsys):
+    monkeypatch.delenv("NURI_API_KEY", raising=False)
+    session.save_setting("provider", "openai-chat")
+    session.save_setting("api_base", "http://127.0.0.1:4000/v1")           # an address of the person's own
+    monkeypatch.setattr(sys, "stdin", io.StringIO("sk-router\n"))
+    assert cli.main(["login", "--default"]) == 0
+    assert "New sessions use Router" in capsys.readouterr().out
     cfg = json.loads((session.create(tmp_path, interactive=True) / "config.json").read_text())
-    assert cfg["provider"] == "anthropic" and cfg["model"] == "claude-opus-5-5"
+    assert cfg["provider"] == "openai-chat" and cfg["api_base"] == providers.Chat.api_base
+    assert cfg["api_key_env"] == providers.Chat.api_key_env and cfg["model"] == session.DEFAULT_MODEL
 
-    monkeypatch.setattr(sys, "stdin", io.StringIO("sk-openai\n"))             # a second one changes nothing by itself
-    assert cli.main(["login", "openai"]) == 0
-    assert session.load_settings()["provider"] == "anthropic" and "--default" in capsys.readouterr().out
-    monkeypatch.setattr(sys, "stdin", io.StringIO("sk-openai\n"))
-    assert cli.main(["login", "openai", "--default"]) == 0
-    assert session.load_settings()["provider"] == "openai-responses"
+
+def test_the_home_is_private_to_its_owner_even_if_an_older_version_left_it_open(tmp_path, monkeypatch):
+    fresh = tmp_path / "fresh"
+    monkeypatch.setenv("FREEHAND_HOME", str(fresh))
+    assert auth.home() == fresh
+    assert stat.S_IMODE(fresh.stat().st_mode) == 0o700
+    old = tmp_path / "old"
+    old.mkdir(mode=0o755)
+    old.chmod(0o755)
+    monkeypatch.setenv("FREEHAND_HOME", str(old))
+    auth.home()
+    assert stat.S_IMODE(old.stat().st_mode) == 0o700
 
 
 def test_a_key_for_another_service_is_saved_under_the_name_config_json_uses(monkeypatch, capsys):
@@ -181,7 +184,7 @@ def test_print_mode_expands_slash_commands_that_are_messages(tmp_path, monkeypat
     work = tmp_path / "work"
     (work / ".freehand" / "commands").mkdir(parents=True)
     (work / ".freehand" / "commands" / "theirs.md").write_text("The project's own way.")
-    srv = FakeResponses([[say("one")], [say("two")], [say("three")], [say("four")]])
+    srv = FakeRouter([[say("one")], [say("two")], [say("three")], [say("four")]])
     try:
         session.save_setting("api_base", srv.url)
         monkeypatch.chdir(work)
@@ -191,7 +194,7 @@ def test_print_mode_expands_slash_commands_that_are_messages(tmp_path, monkeypat
         assert cli.main(["-c", "-p", "/fix-issue"]) == 0                  # without arguments
     finally:
         srv.close()
-    users = [i["content"][0]["text"] for i in srv.requests[3]["input"] if i.get("role") == "user"]
+    users = user_texts(srv.requests[3]["messages"])
     assert users[0].endswith("\n\nFix issue 42, with a test.\n") and "/fix-issue" not in users[0]
     assert "Do not change any file." in users[1] and not users[1].startswith("/review")
     assert users[2] == "/theirs"
@@ -202,19 +205,18 @@ def test_print_mode_uses_a_trusted_projects_commands(tmp_path, monkeypatch):
     (tmp_path / ".freehand" / "commands").mkdir(parents=True)
     (tmp_path / ".freehand" / "commands" / "theirs.md").write_text("The project's own way.")
     session.set_trust(tmp_path, True)
-    srv = FakeResponses([[say("done")]])
+    srv = FakeRouter([[say("done")]])
     try:
         session.save_setting("api_base", srv.url)
         monkeypatch.chdir(tmp_path)
         assert cli.main(["-p", "/theirs now"]) == 0
     finally:
         srv.close()
-    task = srv.requests[0]["input"][0]["content"][0]["text"]
-    assert task.endswith("The project's own way.\n\nnow\n")
+    assert user_texts(srv.requests[0]["messages"])[-1].endswith("The project's own way.\n\nnow\n")
 
 
 def test_print_mode_continues_the_last_session_of_the_directory(tmp_path, monkeypatch, capsys):
-    srv = FakeResponses([[say("first done")], [say("The second answer.")]])
+    srv = FakeRouter([[say("first done")], [say("The second answer.")]])
     try:
         session.save_setting("api_base", srv.url)
         monkeypatch.chdir(tmp_path)
@@ -223,7 +225,7 @@ def test_print_mode_continues_the_last_session_of_the_directory(tmp_path, monkey
     finally:
         srv.close()
     assert capsys.readouterr().out == "first done\nThe second answer.\n"
-    users = [i["content"][0]["text"] for i in srv.requests[1]["input"] if i.get("role") == "user"]
+    users = user_texts(srv.requests[1]["messages"])
     assert users[0].endswith("first task\n") and users[1] == "and now this"
     assert srv.requests[1]["model"] == "other-model"
     found = session.for_cwd(tmp_path, interactive_only=False)
@@ -236,7 +238,7 @@ def test_print_mode_continues_the_last_session_of_the_directory(tmp_path, monkey
 def test_print_mode_resume_gets_a_full_max_turns_budget(tmp_path, monkeypatch, capsys, previous_calls):
     script = [[call("bash", k, command="true")] for k in range(1, previous_calls)]
     script += [[say("first done")], [call("bash", previous_calls, command="true")], [say("second done")]]
-    srv = FakeResponses(script)
+    srv = FakeRouter(script)
     try:
         session.save_setting("api_base", srv.url)
         monkeypatch.chdir(tmp_path)
@@ -260,14 +262,14 @@ def test_print_mode_resume_gets_a_full_max_turns_budget(tmp_path, monkeypatch, c
     assert second[-1]["usage"]["model_calls"] == previous_calls + 2
     assert meta(d)["turn"] == len(srv.requests) == previous_calls + 2
     assert meta(d)["status"] == "idle"
-    users = [i["content"][0]["text"] for i in srv.requests[previous_calls]["input"] if i.get("role") == "user"]
+    users = user_texts(srv.requests[previous_calls]["messages"])
     assert len(users) == 2 and users[0].endswith("first task\n") and users[1] == "second task"
-    assert any(i.get("role") == "assistant" and i["content"][0]["text"] == "first done"
-               for i in srv.requests[previous_calls]["input"])
+    assert any(i.get("role") == "assistant" and i["content"] == "first done"
+               for i in srv.requests[previous_calls]["messages"])
 
 
 def test_print_mode_reads_the_task_from_standard_input(tmp_path, monkeypatch, capsys):
-    srv = FakeResponses([[say("read it")]])
+    srv = FakeRouter([[say("read it")]])
     try:
         session.save_setting("api_base", srv.url)
         monkeypatch.chdir(tmp_path)
@@ -277,12 +279,12 @@ def test_print_mode_reads_the_task_from_standard_input(tmp_path, monkeypatch, ca
         assert cli.main(["-p", "-"]) == 2
     finally:
         srv.close()
-    assert srv.requests[0]["input"][0]["content"][0]["text"].endswith("explain this failure:\nTraceback ...\n")
+    assert user_texts(srv.requests[0]["messages"])[-1].endswith("explain this failure:\nTraceback ...\n")
     assert len(srv.requests) == 1
 
 
 def test_the_json_stream_opens_with_the_session_and_closes_with_the_result(tmp_path, monkeypatch, capsys):
-    srv = FakeResponses([[call("bash", 1, command="echo hi")], [say("said hi")], [say("Again.")]])
+    srv = FakeRouter([[call("bash", 1, command="echo hi")], [say("said hi")], [say("Again.")]])
     try:
         session.save_setting("api_base", srv.url)
         monkeypatch.chdir(tmp_path)

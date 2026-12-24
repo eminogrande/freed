@@ -155,9 +155,8 @@ def _replace(items: list[dict[str, Any]], provider: str, convert: Callable[[str]
         try:
             value = convert(url)
         except (OSError, ValueError, RuntimeError) as exc:
-            kind = "input_text" if provider == "openai-responses" else "text"
             reason = (exc.strerror or "could not read image") if isinstance(exc, OSError) else str(exc)
-            return {"type": kind, "text": "[harness] image not sent: " + reason, **cache}
+            return {"type": "text", "text": "[harness] image not sent: " + reason, **cache}
         if value is None:
             return block
         detail = block.get("detail")
@@ -165,15 +164,6 @@ def _replace(items: list[dict[str, Any]], provider: str, convert: Callable[[str]
         if isinstance(raw, dict):
             detail = raw.get("detail", detail)
         options = {"detail": detail} if detail in ("auto", "low", "high") else {}
-        if provider == "anthropic":
-            if value.startswith(PREFIX):
-                source = {"type": "url", "url": value}
-            else:
-                mime, data = value[5:].split(";base64,", 1)
-                source = {"type": "base64", "media_type": mime, "data": data}
-            return {"type": "image", "source": source, **cache}
-        if provider == "openai-responses":
-            return {"type": "input_image", "image_url": value, **options}
         return {"type": "image_url", "image_url": {"url": value, **options}, **cache}
 
     def message(item: dict[str, Any]) -> dict[str, Any]:

@@ -6,8 +6,8 @@ import threading
 
 import pytest
 
-from fake_providers import FakeAnthropic, FakeChat, text, tool_use
-from fakes import FakeResponses, call, say
+from fake_providers import FakeChat
+from fakes import FakeRouter, call, say
 from repl_driver import wait_until
 from freehand import suggestions
 from freehand.runtime.agent import Agent
@@ -18,19 +18,18 @@ def finished(manager):
     return manager.saved
 
 
-@pytest.mark.parametrize("provider", ["openai-responses", "openai-chat", "anthropic"])
+@pytest.mark.parametrize("service", ["router", "openai-chat"])
 @pytest.mark.parametrize("tools", [False, True])
-def test_one_tool_free_request_uses_public_text_and_never_executes_tools(tmp_path, monkeypatch, provider, tools):
+def test_one_tool_free_request_uses_public_text_and_never_executes_tools(tmp_path, monkeypatch, service, tools):
     command = f"touch {tmp_path / 'MUST_NOT_EXIST'}"
     question = "Can you add a regression test?"
-    script = {"openai-responses": [[call("bash", 1, command=command)] if tools else [say(question)]],
-              "openai-chat": [{"tool_calls": [("bash", {"command": command})]} if tools else {"content": question}],
-              "anthropic": [[tool_use("bash", 1, command=command)] if tools else [text(question)]]}[provider]
-    srv = {"openai-responses": FakeResponses, "openai-chat": FakeChat, "anthropic": FakeAnthropic}[provider](script)
+    script = {"router": [[call("bash", 1, command=command)] if tools else [say(question)]],
+              "openai-chat": [{"tool_calls": [("bash", {"command": command})]} if tools else {"content": question}]}
+    srv = {"router": FakeRouter, "openai-chat": FakeChat}[service](script[service])
     monkeypatch.setattr(Agent, "credentials", lambda self, force_refresh=False: ("test-key", "api_key"))
     published = []
     manager = suggestions.Suggestions(tmp_path / "suggestion.json", published.append)
-    cfg = {"provider": provider, "api_base": srv.url, "model": "claude-opus-5-5" if provider == "anthropic" else "fake",
+    cfg = {"provider": "openai-chat", "api_base": srv.url, "model": "fake",
            "progress_updates": True, "request_extra": {"tools": [{"name": "unwanted"}], "model": "wrong"}}
     entries = [{"type": "user", "text": "Fix this failure", "pictures": ["private image"]},
                {"type": "tool", "output": "private tool output"}, {"type": "thought", "text": "private reasoning"},

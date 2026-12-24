@@ -1,78 +1,35 @@
-"""Streaming, prompt caching, non-retryable service errors and API-key credentials, against fake servers."""
+"""Streaming, usage reporting, retry boundaries and credentials, against fake servers."""
 from __future__ import annotations
 
-import io
-import json
-import uuid
 from http.server import BaseHTTPRequestHandler
 
 import pytest
 
-import fakes
-from freehand.runtime import providers
-from fakes import FakeResponses, call, say, load_runtime, make_session, meta, send_json, send_sse, stream_events
+from fakes import FakeRouter, call, reply_chunks, say, load_runtime, make_session, meta, send_json, send_chunks
 from test_runtime import serve
 
 
-def finish_response(k=0):
-    return {"id": f"r{k}", "status": "completed", "model": "fake",
-            "output": [say("ok")], "usage": {"input_tokens": 10, "output_tokens": 1}}
-
-
-def test_requests_stream_and_share_one_prompt_cache_key(tmp_path):
-    srv = FakeResponses([[call("bash", 1, command="true")], [say("ok")]])
+def test_requests_stream_and_the_last_chunk_carries_the_usage(tmp_path):
+    srv = FakeRouter([[call("bash", 1, command="true")], [say("ok")]])
     try:
         h = make_session(tmp_path, srv.url)
         assert load_runtime(h).Agent(h).run() == 0
     finally:
         srv.close()
-    keys = {r["prompt_cache_key"] for r in srv.requests}
-    assert all(r["stream"] is True for r in srv.requests)
-    assert keys == {meta(h)["session_id"]} and meta(h)["auth"] == "none"
-    affinity = {{k.lower(): v for k, v in hd.items()}.get("session_id") for hd in srv.headers}   # names are case-insensitive
-    assert affinity == {str(uuid.UUID(meta(h)["session_id"]))}
+    assert len(srv.requests) == 2
+    assert all(r["stream"] is True and r["stream_options"] == {"include_usage": True} for r in srv.requests)
+    assert meta(h)["auth"] == "none" and meta(h)["input_tokens"] == 2001 and meta(h)["cost_known"]
 
 
-def test_replayed_done_executes_the_tool_once(tmp_path, monkeypatch):
-    def replay(response):
-        for event in stream_events(response):
-            yield event
-            if event["type"] == "response.output_item.done" and event["item"]["type"] == "function_call":
-                yield event
-
-    monkeypatch.setattr(fakes, "stream_events", replay)
-    srv = FakeResponses([[call("bash", 1, command="echo ran >> runs")], [say("ok")]])
+def test_stream_off_sends_one_plain_request(tmp_path):
+    srv = FakeRouter([[say("ok")]])
     try:
-        h = make_session(tmp_path, srv.url)
-        agent = load_runtime(h).Agent(h)
-        agent.start()
-        assert agent.submit("go") == ("replied", "ok")
-    finally:
-        srv.close()
-    results = [it for it in srv.requests[1]["input"] if it.get("type") == "function_call_output"]
-    assert len(results) == 1
-    assert (tmp_path / "work" / "runs").read_text().splitlines() == ["ran"]
-
-
-def test_stream_replaces_indexed_items_but_preserves_unindexed_items():
-    def done(text, **fields):
-        return {"type": "response.output_item.done", "item": say(text), **fields}
-
-    events = [done("old", output_index=1), done("unindexed"), done("first", output_index=0),
-              done("updated", output_index=1), done("last"), {"type": "response.incomplete"}]
-    result = providers.read_stream(io.BytesIO("".join(f"data: {json.dumps(e)}\n\n" for e in events).encode()))
-    assert result["output"] == [say(t) for t in ("first", "updated", "unindexed", "last")]
-
-
-def test_stream_off_and_cache_key_off_send_plain_requests(tmp_path):
-    srv = FakeResponses([[say("ok")]])
-    try:
-        h = make_session(tmp_path, srv.url, stream=False, prompt_cache_key=False)
+        h = make_session(tmp_path, srv.url, stream=False)
         assert load_runtime(h).Agent(h).run() == 0
     finally:
         srv.close()
-    assert srv.requests[0]["stream"] is False and "prompt_cache_key" not in srv.requests[0]
-    assert "session_id" not in {k.lower() for k in srv.headers[0]}
+    assert srv.requests[0]["stream"] is False and "stream_options" not in srv.requests[0]
+    assert meta(h)["status"] == "done" and meta(h)["input_tokens"] == 1000
 
 
 def test_usage_limit_is_not_retried(tmp_path):
@@ -97,7 +54,7 @@ def test_usage_limit_is_not_retried(tmp_path):
         server.server_close()
     assert len(hits) == 1
     m = meta(h)
-    assert m["status"] == "error" and "usage limit" in m["finish_summary"]
+    assert m["status"] == "error" and "HTTP 429" in m["finish_summary"] and "limit" in m["finish_summary"]
 
 
 @pytest.mark.parametrize("code, retried", [("subscription_sharing_usage_unavailable", True),
@@ -112,11 +69,10 @@ def test_failure_inside_the_stream(tmp_path, code, retried):
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
             hits.append(1)
-            if len(hits) == 1:
-                send_sse(self, [{"type": "response.created", "response": {"id": "r0"}},
-                                {"type": "response.failed", "response": {"error": {"code": code, "message": "x"}}}])
+            if len(hits) == 1:                       # an error inside a stream that answered HTTP 200
+                send_chunks(self, [{"error": {"code": code, "message": "x"}}])
             else:
-                send_sse(self, stream_events(finish_response(1)))
+                send_chunks(self, reply_chunks([say("ok")], 1))
 
     server, url = serve(Handler)
     try:
@@ -143,8 +99,8 @@ def test_a_stream_that_ends_early_is_retried(tmp_path):
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
             hits.append(1)
-            events = list(stream_events(finish_response(len(hits))))
-            send_sse(self, events[:-1] if len(hits) == 1 else events)       # first stream misses response.completed
+            chunks = reply_chunks([say("ok")], len(hits))
+            send_chunks(self, chunks[:-3] if len(hits) == 1 else chunks)       # first stream ends before its last chunk
 
     server, url = serve(Handler)
     try:
@@ -158,27 +114,27 @@ def test_a_stream_that_ends_early_is_retried(tmp_path):
     assert len(hits) == 2 and meta(h)["model_calls"] == 1
 
 
-def test_api_key_is_used_in_auto_mode(tmp_path, monkeypatch):
+def test_a_named_api_key_signs_requests(tmp_path, monkeypatch):
     monkeypatch.setenv("FREEHAND_TEST_KEY", "key-1")
-    srv = FakeResponses([[say("ok")]])
+    srv = FakeRouter([[say("ok")]])
     try:
-        h = make_session(tmp_path, srv.url, auth="auto", api_key_env="FREEHAND_TEST_KEY", max_output_tokens=500)
+        h = make_session(tmp_path, srv.url, api_key_env="FREEHAND_TEST_KEY", max_output_tokens=500)
         assert load_runtime(h).Agent(h).run() == 0
     finally:
         srv.close()
-    assert srv.headers[0]["Authorization"] == "Bearer key-1" and srv.requests[0]["max_output_tokens"] == 500
+    assert srv.headers[0]["Authorization"] == "Bearer key-1" and srv.requests[0]["max_tokens"] == 500
     assert meta(h)["auth"] == "api_key"
 
 
 def test_a_stream_without_content_type_is_read_as_a_stream(tmp_path):
-    """Seen live on an OpenAI route (2026-10-11): 200, no Content-Type header, an SSE body."""
+    """Seen live behind a proxy (2026-10-11): 200, no Content-Type header, an SSE body."""
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
 
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"]))
-            send_sse(self, stream_events(finish_response()), content_type=None)
+            send_chunks(self, reply_chunks([say("ok")]), content_type=None)
 
     server, url = serve(Handler)
     try:
@@ -231,5 +187,5 @@ def test_an_https_request_reaches_the_network_on_every_python():
         port = s.getsockname()[1]
     opener = providers._abortable_opener(providers._SocketTracker(None))
     with pytest.raises(urllib.error.URLError) as failed:
-        opener.open(f"https://127.0.0.1:{port}/v1/responses", timeout=5)
+        opener.open(f"https://127.0.0.1:{port}/v1/chat/completions", timeout=5)
     assert isinstance(failed.value.reason, ConnectionRefusedError)

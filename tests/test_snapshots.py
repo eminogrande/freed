@@ -6,7 +6,7 @@ import time
 from pathlib import Path
 
 import pytest
-from fakes import FakeResponses, call, say
+from fakes import FakeRouter, call, say
 from repl_driver import wait_until
 from freehand import session
 from freehand.snapshots import SnapshotConflict, SnapshotError, Snapshots, ignores_case
@@ -182,7 +182,7 @@ def test_the_first_model_call_does_not_wait_for_the_snapshot_but_commands_do(tmp
         taken["at"] = time.time()
         return commit
     monkeypatch.setattr(snapshots.Snapshots, "checkpoint", slow)
-    srv = FakeResponses([[call("bash", 1, command="echo new > made.txt")], [say("made")]])
+    srv = FakeRouter([[call("bash", 1, command="echo new > made.txt")], [say("made")]])
     asked = []
     work = tmp_path / "project"
     work.mkdir()

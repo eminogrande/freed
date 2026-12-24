@@ -17,6 +17,7 @@ from freehand import cli, mcp, session
 STDIO_SERVER = r'''
 import json, os, sys
 
+
 def send(message):
     sys.stdout.write(json.dumps(message) + "\n")
     sys.stdout.flush()
@@ -179,12 +180,12 @@ def test_a_session_is_told_the_servers_names_and_how_bash_reaches_them(tmp_path)
 
 
 def test_the_model_reaches_a_server_with_a_command(stdio_server, tmp_path):
-    from fakes import FakeResponses, call, say
+    from fakes import FakeRouter, call, say, tool_names, tool_outputs, user_texts
     from freehand import control
     work = tmp_path / "work"
     work.mkdir()
     command = session.own_command() + """ mcp call files echo '{"text": "from the model"}'"""
-    srv = FakeResponses([[call("bash", 1, command=command)], [say("Called it.")]])
+    srv = FakeRouter([[call("bash", 1, command=command)], [say("Called it.")]])
     try:
         session.save_setting("api_base", srv.url)
         session.set_trust(work, True)
@@ -194,10 +195,10 @@ def test_the_model_reaches_a_server_with_a_command(stdio_server, tmp_path):
         ctl.worker.join(60)
     finally:
         srv.close()
-    first = srv.requests[0]["input"][0]["content"][0]["text"]
+    first = user_texts(srv.requests[0]["messages"])[0]
     assert "<mcp_servers>" in first and "\n- files\n" in first
-    assert [t["name"] for t in srv.requests[0]["tools"]] == ["bash"]          # no tool was added
-    output = next(i["output"] for i in srv.requests[1]["input"] if i.get("type") == "function_call_output")
+    assert tool_names(srv.requests[0]) == ["bash"]          # no tool was added
+    output = tool_outputs(srv.requests[1]["messages"])[0]
     assert output.startswith("from the model | roots: -32601 | token: secret-1\n[exit 0")
 
 

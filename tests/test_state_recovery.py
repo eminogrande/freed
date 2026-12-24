@@ -5,12 +5,12 @@ import json
 
 import pytest
 
-from fakes import FakeResponses, call, load_runtime, make_session, meta, say, transcript
+from fakes import FakeRouter, call, load_runtime, make_session, meta, say, transcript
 
 
 @pytest.mark.parametrize("counters", [None, {}, [], [1], {"turn": 2}])
 def test_recover_history_without_counters(tmp_path, counters):
-    server = FakeResponses([[say("continued")]])
+    server = FakeRouter([[say("continued")]])
     try:
         h = make_session(tmp_path, server.url)
         runtime = load_runtime(h)
@@ -22,8 +22,8 @@ def test_recover_history_without_counters(tmp_path, counters):
             (first.state_dir / "meta.json").write_text(json.dumps(counters))
         assert runtime.Agent(h).run() == 0
         assert transcript(h)[:2] == first.items
-        assert "prior work" in str(server.requests[0]["input"])
-        assert "Create hello.txt" not in str(server.requests[0]["input"])
+        assert "prior work" in str(server.requests[0]["messages"])
+        assert "Create hello.txt" not in str(server.requests[0]["messages"])
         assert meta(h)["cost_known"] is False
     finally:
         server.close()
@@ -58,7 +58,7 @@ def test_last_good_copy_is_validated_when_counters_are_missing(tmp_path):
 
 @pytest.mark.parametrize("journal", [True, False])
 def test_recovery_keeps_previous_command_output(tmp_path, journal):
-    server = FakeResponses([[call("bash", 1, command="printf previous")], [say("first reply")],
+    server = FakeRouter([[call("bash", 1, command="printf previous")], [say("first reply")],
                             [call("bash", 2, command="printf next")], [say("second reply")]])
     try:
         h = make_session(tmp_path, server.url)
@@ -85,7 +85,7 @@ def test_recovery_keeps_previous_command_output(tmp_path, journal):
 
 
 def test_missing_counters_with_budget_keeps_history_without_spending(tmp_path):
-    server = FakeResponses([[say("unexpected")]])
+    server = FakeRouter([[say("unexpected")]])
     try:
         h = make_session(tmp_path, server.url, max_cost_usd=1)
         runtime = load_runtime(h)

@@ -13,7 +13,7 @@ import threading
 import pytest
 from rich.console import Console
 
-from fakes import FakeResponses, call, say, transcript
+from fakes import FakeRouter, call, say, tool_outputs, transcript
 from repl_driver import wait_until
 from freehand import control, session, ui
 from freehand.runtime.agent import Agent, SessionBusy
@@ -24,7 +24,8 @@ def journal(d):
 
 
 def said_by_the_person(d):
-    return [i["content"][0]["text"].rsplit("\n", 1)[-1] for i in transcript(d) if i.get("role") == "user"]
+    return [i["content"].rsplit("\n", 1)[-1] for i in transcript(d)
+            if i.get("role") == "user" and not i["content"].startswith("[harness]")]
 
 
 def free(d):
@@ -47,7 +48,7 @@ def stop_at_the_first_command(kind, data):
 
 
 def test_submit_tidies_a_stopped_turn_before_it_lets_the_lock_go(tmp_path):
-    srv = FakeResponses([[call("bash", 1, command="echo one")]])
+    srv = FakeRouter([[call("bash", 1, command="echo one")]])
     try:
         session.save_setting("api_base", srv.url)
         d = session.create(tmp_path, interactive=True)
@@ -62,13 +63,13 @@ def test_submit_tidies_a_stopped_turn_before_it_lets_the_lock_go(tmp_path):
         srv.close()
     assert was_free == [False]
     assert [e["kind"] for e in journal(d)].count("interrupt") == 1
-    outputs = [i["output"] for i in transcript(d) if i.get("type") == "function_call_output"]
+    outputs = tool_outputs(transcript(d))
     assert outputs == ["[interrupted by the user before this finished]"]
     assert json.loads((d / ".state" / "meta.json").read_text())["status"] == "idle" and free(d)
 
 
 def test_a_turn_stopped_in_the_browser_cannot_replace_one_started_in_another_window(tmp_path):
-    srv = FakeResponses([[call("bash", 1, command="echo begun; sleep 30")], [say("the other window's answer")]])
+    srv = FakeRouter([[call("bash", 1, command="echo begun; sleep 30")], [say("the other window's answer")]])
     seen, taken = [], []
     try:
         session.save_setting("api_base", srv.url)
@@ -101,7 +102,7 @@ def test_a_turn_stopped_in_the_browser_cannot_replace_one_started_in_another_win
 
 
 def test_output_shared_between_turns_goes_after_what_another_window_did(tmp_path):
-    srv = FakeResponses([[say("hi")]])
+    srv = FakeRouter([[say("hi")]])
     try:
         session.save_setting("api_base", srv.url)
         d = session.create(tmp_path, interactive=True)
@@ -131,7 +132,7 @@ def test_output_is_not_shared_into_a_turn_another_window_is_running(tmp_path):
 
 
 def test_a_message_run_without_the_interface_is_tidied_once_under_the_lock(tmp_path, monkeypatch):
-    srv = FakeResponses([[say("first")], [call("bash", 1, command="echo one")]])
+    srv = FakeRouter([[say("first")], [call("bash", 1, command="echo one")]])
     try:
         session.save_setting("api_base", srv.url)
         d = session.create(tmp_path, interactive=True)
@@ -156,7 +157,7 @@ def test_a_message_run_without_the_interface_is_tidied_once_under_the_lock(tmp_p
 
 
 def test_only_one_of_two_windows_gets_to_run_a_turn_at_a_time(tmp_path):
-    srv = FakeResponses([[call("bash", 1, command="sleep 30")]])
+    srv = FakeRouter([[call("bash", 1, command="sleep 30")]])
     try:
         session.save_setting("api_base", srv.url)
         d = session.create(tmp_path, interactive=True)
@@ -177,7 +178,7 @@ def test_only_one_of_two_windows_gets_to_run_a_turn_at_a_time(tmp_path):
 
 
 def test_a_turn_stopped_before_it_began_keeps_what_another_window_did(tmp_path):
-    srv = FakeResponses([[say("hi")]])
+    srv = FakeRouter([[say("hi")]])
     try:
         session.save_setting("api_base", srv.url)
         d = session.create(tmp_path, interactive=True)
