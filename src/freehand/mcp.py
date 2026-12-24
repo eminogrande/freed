@@ -491,9 +491,6 @@ class PersistentClient:
 
 def open_client(name: str, spec: dict[str, Any], timeout: float = TIMEOUT_S) -> Any:
     """Use PersistentClient when *spec* opts into persistent stdio mode on a POSIX host, else a fresh Client."""
-    if "_acp_socket" in spec:
-        from freehand.acp_mcp import Remote
-        return Remote(name, spec, timeout)
     if spec.get("persistent") and not spec.get("url") and hasattr(socket, "AF_UNIX"):
         return PersistentClient(name, spec, timeout=timeout)
     return Client(name, spec, timeout=timeout)

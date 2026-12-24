@@ -74,7 +74,7 @@ def test_windows_without_git_bash_says_what_to_install_instead_of_starting(monke
     assert exc.value.code == 0
 
 
-def test_windows_with_git_bash_is_not_turned_away_and_acp_says_why_it_cannot_run(monkeypatch, capsys, isolated_home):
+def test_windows_with_git_bash_is_not_turned_away(monkeypatch, isolated_home):
     import sys
     from freehand import cli
     from freehand.runtime import osutil
@@ -82,8 +82,6 @@ def test_windows_with_git_bash_is_not_turned_away_and_acp_says_why_it_cannot_run
     monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(osutil, "find_bash", lambda: r"C:\Program Files\Git\bin\bash.exe")
     assert cli.windows_problem(None) is None and cli.windows_problem("check") is None
-    assert cli.main(["acp"]) == 2
-    assert "Unix sockets" in capsys.readouterr().err
 
 
 def test_trace_finds_headless_session_in_cwd_and_check_keeps_toplevel_flags(tmp_path, isolated_home, monkeypatch,

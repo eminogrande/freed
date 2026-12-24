@@ -861,18 +861,10 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     raw = settings.get("mcp_servers") if isinstance(settings.get("mcp_servers"), dict) else {}
     known = mcp.servers(settings)
     action = args.action or "list"
-    if action in ("list", "tools", "call") and os.environ.get("FREEHAND_SESSION"):
-        from freehand import acp_mcp
-        try:
-            known = acp_mcp.servers(settings, Path(os.environ["FREEHAND_SESSION"]))
-        except mcp.McpError as exc:
-            print(exc, file=sys.stderr)
-            return 1
     if action == "list":
         for name, spec in known.items():
             tag = " (persistent)" if spec.get("persistent") else ""
-            label = "ACP session server" if "_acp_socket" in spec else mcp.describe(spec)
-            print(f"{name}  {label}{tag}")
+            print(f"{name}  {mcp.describe(spec)}{tag}")
         if not known:
             print("No MCP servers. Add one with `freehand mcp add NAME -- COMMAND [ARGS...]` or "
                   "`freehand mcp add NAME --url URL`.")
@@ -949,14 +941,6 @@ def cmd_mcp(args: argparse.Namespace) -> int:
         print(f"{args.server}: {exc}", file=sys.stderr)
         return 1
     return 0
-
-
-def cmd_acp(args: argparse.Namespace) -> int:
-    from freehand import acp
-    overrides = {k: v for k, v in (("model", args.session_model), ("reasoning_effort", args.session_effort),
-                                  ("provider", args.provider), ("api_base", args.api_base),
-                                  ("api_key_env", args.api_key_env)) if v}
-    return acp.run(overrides)
 
 
 def cmd_web(args: argparse.Namespace) -> int:
@@ -1273,9 +1257,6 @@ def utf8_when_redirected() -> None:
 def windows_problem(command: str | None) -> str | None:
     """Why this command cannot run on Windows as it is, or None. A session's commands run in Git Bash, so starting one
     without it would leave the model with a tool that only fails; the commands that start none still work."""
-    if command == "acp":
-        return ("`freehand acp` is not available on native Windows yet: it needs Unix sockets. "
-                "Run it inside WSL2, or use `freehand` and `freehand web` here.")
     if command in (None, "check") and osutil.find_bash() is None:
         return f"Freehand runs the model's commands in Git Bash, and {osutil.NO_BASH}."
     return None
@@ -1380,7 +1361,6 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("arguments", nargs="?", default="{}")
     for x in (t, c):
         x.add_argument("--timeout", type=float, default=120.0, help="seconds to wait for the server (default 120)")
-    sub.add_parser("acp", help="ACP v1 agent over stdio for editors and other clients").set_defaults(func=cmd_acp)
     p = sub.add_parser("web", help="the interface in a browser window, served to this machine only")
     p.add_argument("--port", type=int, default=0, help="port on 127.0.0.1 (default: any free one)")
     p.add_argument("--no-open", action="store_true", help="print the address instead of opening a browser")
