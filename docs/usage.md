@@ -22,9 +22,12 @@ freehand gc               # reclaim disk space under ~/.freehand (--days 30, --d
 freehand update           # upgrade with whichever tool installed Freehand
 ```
 
+freedr dispatches freed workers.
+
 Freehand signs in to no account: it uses an API key, `NURI_API_KEY` in the environment, or the one saved with
 `freehand login`. With nothing to sign in with, a run says what is missing and exits with status 2; nothing is
 sent. A key typed at `freehand login` is read unseen and kept in `~/.freehand/auth.json` only. There is no
+
 interactive interface: `freehand` without a task says so and exits with status 2.
 
 ## Endpoints
