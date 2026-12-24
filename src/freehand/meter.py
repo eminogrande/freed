@@ -175,13 +175,13 @@ def ramp(stops: list[str], t: float) -> str:
 
 
 def spectrum(p: dict[str, str]) -> list[str]:
-    """The logo's spectrum in this palette, from the ribbon's left tip to its right one (drawn in brand.mark only)."""
+    """The logo's spectrum in this palette, from the ribbon's left tip to its right one."""
     return [p[f"s{i}"] for i in range(1, 9)]
 
 
 def gradient(p: dict[str, str], k: int, n: int) -> str:
-    """The fill of cell k of an n-cell bar: the accent, the same in every cell. The logo's spectrum is kept for the
-    mark in the welcome; a bar that is on screen all day stays one calm colour."""
+    """The fill of cell k of an n-cell bar: the accent, the same in every cell. The logo's spectrum is not used
+    here: a bar that is on screen all day stays one calm colour."""
     return p["accent"].lower()                            # as blend() writes colours, which is what cells hold
 
 

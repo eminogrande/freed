@@ -1,60 +1,35 @@
-"""CLI UX regression matrix: narrow/wide consoles, CJK/Emoji wide chars, width resize & rapid Esc/Ctrl-C interrupts."""
+"""CLI UX regression matrix: CJK and emoji at narrow and wide output widths, the Windows checks, and trace of a
+headless session."""
 from __future__ import annotations
 
-import time
+import io
 
 import pytest
 
-from fakes import FakeResponses, call, say
-from freehand import session
-from repl_driver import Driver, wait_until
+from rich.cells import cell_len
+from rich.console import Console
+
+from fakes import FakeResponses, say
+from freehand import session, ui
 
 
 @pytest.mark.parametrize("width", [50, 80, 140])
-def test_cli_renders_cjk_markdown_and_survives_resize_across_terminal_widths(tmp_path, isolated_home, width):
+def test_headless_output_keeps_cjk_tables_and_code_inside_the_width(tmp_path, width):
     srv = FakeResponses([
         [say("你好，**世界** 🚀\n\n| 列一 | 列二 |\n|---|---|\n| 中文 | value |\n\n"
              "```python\ndef add(a, b):\n    return a + b\n```\n")],
     ])
     try:
         session.save_setting("api_base", srv.url)
-        d = session.create(tmp_path, interactive=True)
-        drv = Driver(d, tmp_path, width=width)
-        drv.turn("请用中文回复")
-        # Simulate live terminal width change between turns and run /status + /help
-        drv.app.c.width = 110 if width < 100 else 55
-        drv.send("/status\r")
-        wait_until(lambda: "Model" in drv.out, timeout=10, what="/status after resize")
-        drv.send("/help\r")
-        wait_until(lambda: "Conversation" in drv.out, timeout=10, what="/help after resize")
-        drv.quit()
+        d = session.create(tmp_path, interactive=False)
+        (d / "task.md").write_text("请用中文回复")
+        out = io.StringIO()
+        assert ui.run_headless(d, console=Console(file=out, width=width, force_terminal=False))[0] == 0
     finally:
         srv.close()
-    assert "你好" in drv.out and "return a + b" in drv.out and "Traceback" not in drv.out
-
-
-def test_cli_rapid_interrupt_during_running_command_stays_clean(tmp_path, isolated_home):
-    srv = FakeResponses([
-        [call("bash", 1, command="sleep 30")],
-        [say("Recovered cleanly.")],
-    ])
-    try:
-        session.save_setting("api_base", srv.url)
-        d = session.create(tmp_path, interactive=True)
-        drv = Driver(d, tmp_path, width=90)
-        drv.send("run sleep\r")
-        wait_until(lambda: drv.app.agent._proc is not None, timeout=10, what="sleep process to start")
-        # Rapid Esc + Ctrl-C while bash is running
-        drv.send("\x1b")
-        time.sleep(0.05)
-        drv.send("\x03")
-        drv.wait_idle()
-        # Next turn must still work without transcript corruption
-        drv.turn("are you still working?")
-        drv.quit()
-    finally:
-        srv.close()
-    assert "Recovered cleanly." in drv.out and "Traceback" not in drv.out
+    shown = out.getvalue()
+    assert "你好" in shown and "return a + b" in shown and "Traceback" not in shown
+    assert all(cell_len(line) <= width for line in shown.split("\n\n")[0].splitlines())   # the status line is whole
 
 
 def test_trace_finds_headless_session_in_cwd_and_check_keeps_toplevel_flags(tmp_path, isolated_home, monkeypatch,

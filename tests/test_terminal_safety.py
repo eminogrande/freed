@@ -1,8 +1,11 @@
 """Terminal control sequences from the model or a command are shown as text, never acted on."""
 from __future__ import annotations
 
+import io
+
+from rich.console import Console
+
 from fakes import FakeResponses, call, say
-from repl_driver import Driver, wait_until
 from freehand import session, ui
 
 CLEAR = "\x1b[2J"
@@ -22,12 +25,12 @@ def test_escapes_in_a_reply_and_a_command_are_shown_as_text(tmp_path):
     ])
     try:
         session.save_setting("api_base", srv.url)
-        drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
-        drv.turn("run it")
-        wait_until(lambda: "reply" in drv.out and "link" in drv.out, what="the reply")
-        drv.quit()
-        out = drv.out
+        d = session.create(tmp_path, interactive=False)
+        (d / "task.md").write_text("run it")
+        out = io.StringIO()
+        assert ui.run_headless(d, console=Console(file=out, width=80, force_terminal=False))[0] == 0
     finally:
         srv.close()
-    assert "\x1b" not in out                       # neither the command's output nor the reply carried any through
-    assert "reply" in out and "link" in out
+    shown = out.getvalue()
+    assert "\x1b" not in shown                       # neither the command's output nor the reply carried any through
+    assert "reply" in shown and "link" in shown

@@ -28,14 +28,14 @@ uv run --no-project --python 3.9 python -I -c \
 - `src/freehand/runtime/`: the agent loop and providers. Standard library only, and it must import on Python 3.9,
   because it is copied into benchmark containers. Do not add a dependency or 3.10+ syntax here
   (`from __future__ import annotations` is what makes the type hints work).
-- `src/freehand/`: the command line and the interactive interface (prompt_toolkit, rich), Python 3.10+.
-- `src/freehand/control.py`: a session driven by a program instead of the terminal; `freehand acp` drives one over
-  stdio.
+- `src/freehand/`: the command line and what a headless run prints (rich), Python 3.10+. There is no interactive
+  interface: `freehand` without a task says so and exits.
+- `src/freehand/control.py`: a session driven by a program instead of the terminal.
 - `src/freehand/mcp.py`: the MCP client behind `freehand mcp`. Servers are reached from bash; they are never turned
   into tools of the model.
 - `src/freehand/prompt.md`: the system prompt.
-- `tests/`: offline tests. `fakes.py` and `fake_providers.py` script the model APIs; `repl_driver.py` drives the
-  interactive interface in a pseudo-terminal.
+- `tests/`: offline tests. `fakes.py` and `fake_providers.py` script the model APIs; `repl_driver.py` holds
+  `wait_until`.
 
 ## Rules
 

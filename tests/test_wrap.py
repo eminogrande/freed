@@ -7,7 +7,7 @@ from rich.markdown import Markdown
 
 import rich._wrap
 
-from freehand import style
+from freehand import ui
 
 TEXT = ("刚才我按你的要求执行了 sleep 30; echo done（超时设置为 60 秒），但这个命令还没跑完就被你中断了。"
         "因此这次它并没有输出 done，我目前也没法告诉你它已经完成。如果需要，我可以重新运行一次。")
@@ -33,8 +33,8 @@ def test_no_line_starts_with_closing_punctuation_or_ends_with_opening():
             assert not line.startswith(("，", "。", "）", "、")) and not line.endswith("（"), (width, line)
 
 
-def test_importing_freehand_style_is_what_teaches_rich():
-    assert rich._wrap.words is style._words
+def test_importing_freehand_ui_is_what_teaches_rich():
+    assert rich._wrap.words is ui._words
 
 
 def test_english_still_wraps_at_spaces():

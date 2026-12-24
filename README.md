@@ -72,8 +72,6 @@ already have uv, the same thing is `uv tool install --python 3.12 git+https://gi
 ```bash
 freehand login openai     # save an API key: freehand login openai | anthropic
 cd your/project
-freehand                  # interactive session in this directory
-freehand -c               # continue the last session here
 freehand -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
 ```
 
@@ -111,9 +109,8 @@ Its implementation is adapted from [pi](https://github.com/badlogic/pi-mono).
 Before the task begins the model sees about 0.35K tokens and one tool. After every turn it also sees its own meter:
 context size, tokens (with the cached share), cost and elapsed time.
 
-The model-facing side stays this small on purpose. The human-facing side is complete: a terminal interface, with
-streaming Markdown, interrupt, sessions and resume, per-turn undo, model switching, cost and context display, and
-HTML export.
+The model-facing side stays this small on purpose. The human-facing side is a headless run: the activity of the turn
+on stderr, the reply on stdout, one JSON event per line with `--json`, and HTML export with `freehand sessions export`.
 
 ## Results
 
@@ -156,7 +153,7 @@ The other baselines, ablations and analysis are in the paper.
 | Any OpenAI-compatible Chat Completions API | `freehand --provider openai-chat --api-base <url> --api-key-env <VAR>` |
 | A gateway such as LiteLLM, for GPT, Claude and Gemini behind one key | [docs/gateway.md](docs/gateway.md) |
 
-`/model` switches the model, and the provider with it, in a running session.
+`--model` and `--provider` choose the model and the provider of a run.
 
 ## Security
 

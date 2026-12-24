@@ -8,7 +8,7 @@ import urllib.request
 from pathlib import PurePosixPath
 
 MARKER = "<!-- freehand-pr-hygiene -->"
-VISUAL_FILES = {"src/freehand/tui.py", "src/freehand/ui.py", "src/freehand/export.py"}
+VISUAL_FILES = {"src/freehand/ui.py", "src/freehand/export.py"}
 VISUAL_PREFIXES: tuple[str, ...] = ()
 VISUAL_DOC_SUFFIXES = {".md", ".txt", ".json"}
 CORE_FILES = {"src/freehand/prompt.md"}

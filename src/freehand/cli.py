@@ -1,4 +1,4 @@
-"""Command line entry point: the interactive session, headless runs and the subcommands."""
+"""Command line entry point: headless runs and the subcommands."""
 from __future__ import annotations
 
 import argparse
@@ -50,7 +50,9 @@ KEY_SERVICES = {
 GOOGLE_SERVICES = {"vertex": ("Google Vertex AI", providers.CHAT),
                    "vertex-claude": ("Vertex AI Claude", providers.ANTHROPIC)}
 UNTRUSTED_HEADLESS = ("This folder is not trusted, so its AGENTS.md and project skills are left out. To load them, "
-                      "run `freehand` here once and trust the folder.")
+                      'record the folder as "trusted" under "projects" in ~/.freehand/config.json.')
+NO_INTERACTIVE = ("Freehand runs headless only: give the task with -p, as `freehand -p \"<task>\"` (with -c, the task "
+                  "is the next message of the latest session here).")
 CHECK_TASK = ("This is a connectivity check of the Freehand harness. Call the bash tool with command "
               "'echo freehand-check && cat check_token.txt' right now, then reply with its output.")
 
@@ -389,21 +391,6 @@ def cmd_check(args: argparse.Namespace) -> int:
     return 0 if ok and rc == 0 else 1
 
 
-def ask_trust(cwd: Path) -> bool | None:
-    """The first time in a folder: whether the person trusts what is in it. None when they backed out."""
-    from freehand import session, style, tui
-    palette = style.PALETTES[style.detect(session.load_settings().get("theme"))]
-    rows = [("Yes, I trust this folder", "its AGENTS.md and project skills are loaded"),
-            ("No", "its AGENTS.md and project skills are left out")]
-    pick = tui.select("Do you trust the files in this folder?", rows, style=style.pt_style(palette), filterable=False,
-                      subtitle=f"{session.project_key(cwd)}\n Either way, commands run with your permissions: Freehand "
-                               "has no sandbox. Use a container for code you do not trust.")
-    if pick is None:
-        return None
-    session.set_trust(cwd, pick == 0)
-    return pick == 0
-
-
 def run_print(task: str, cwd: Path, overrides: dict[str, Any], as_json: bool = False, *, cont: bool = False,
               resume: str | None = None) -> int:
     """Headless: one task, activity on stderr, the model's final reply on stdout. With *cont* or *resume* the
@@ -455,8 +442,8 @@ def run_print(task: str, cwd: Path, overrides: dict[str, Any], as_json: bool = F
                 print(json.dumps({"type": "result", "status": "error", "summary": problem}), flush=True)
             return 2
         # a slash command that is a message (yours, a trusted project's, a skill, /init, /review) is sent as the
-        # text it stands for, as the terminal sends it
-        task = usercommands.expand(cwd, task.strip(), project=trusted, taken=ui.COMMANDS) or task.strip()
+        # text it stands for
+        task = usercommands.expand(cwd, task.strip(), project=trusted) or task.strip()
         (d / "task.md").write_text(session.context_block(cwd, project=trusted)
                                    + task + "\n", encoding="utf-8")
         rc, summary = ui.run_headless(d, console=console, json_out=json_out)
@@ -464,28 +451,6 @@ def run_print(task: str, cwd: Path, overrides: dict[str, Any], as_json: bool = F
         # the answer is what stdout is for: `x=$(freehand -p ...)` must not take an error for one
         print(summary, file=sys.stdout if rc == 0 else sys.stderr)
     return rc
-
-
-VALUE_OPTIONS = {"-p", "--print", "--model", "--effort", "--provider", "--api-base", "--api-key-env"}
-
-
-def first_message(argv: list[str], commands: set[str]) -> tuple[list[str], str | None]:
-    """`freehand "fix the failing test"`: a first word that is not a subcommand is treated as the session's first
-    message. Returns the arguments without it, and the message."""
-    i = 0
-    while i < len(argv):
-        arg = argv[i]
-        if arg == "--":
-            return argv, None
-        if arg.startswith("-"):
-            i += 2 if arg in VALUE_OPTIONS else 1
-            if arg == "--resume" and i < len(argv) and not argv[i].startswith("-") and argv[i] not in commands:
-                i += 1                                  # its optional session ID
-            continue
-        if arg in commands:
-            return argv, None
-        return argv[:i] + argv[i + 1:], arg
-    return argv, None
 
 
 def parse(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespace:
@@ -498,54 +463,6 @@ def parse(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespac
             args.argv = argv[cut + 1:]
             return args
     return parser.parse_args(argv)
-
-
-def pick_session(cwd: Path, wanted: str | None, latest: bool) -> Path | None:
-    from freehand import session
-    if wanted:
-        root = session.sessions_dir()
-        matches = sorted(d for d in root.iterdir() if d.is_dir() and d.name.startswith(wanted)) if root.is_dir() else []
-        if len(matches) != 1:
-            print(f"No single session matches {wanted!r}." if not matches else f"{wanted!r} is ambiguous.", file=sys.stderr)
-            return None
-        return matches[0]
-    found = session.for_cwd(cwd)
-    if not found:
-        print("No earlier session in this directory; starting a new one.", file=sys.stderr)
-        return None
-    if latest:
-        return found[0]["path"]
-    from freehand import style, tui, ui
-    palette = style.PALETTES[style.detect(session.load_settings().get("theme"))]
-    pick = tui.select("Resume a session", ui.session_rows(found), style=style.pt_style(palette),
-                      subtitle="Esc starts a new session")
-    return found[pick]["path"] if pick is not None else None
-
-
-def run_interactive(cwd: Path, args: argparse.Namespace, overrides: dict[str, Any]) -> int:
-    if not sys.stdin.isatty():
-        print("The interactive session needs a terminal; use `freehand -p \"<task>\"` for scripts.", file=sys.stderr)
-        return 2
-    from freehand import session, ui
-    d = pick_session(cwd, args.resume or None, args.cont) if (args.cont or args.resume is not None) else None
-    resumed = d is not None
-    if d is not None and getattr(args, "fork", False):   # --fork: go on in a copy; the session picked stays as it was
-        before = d.name
-        d = session.fork(d)
-        print(f"Forked {before} into {d.name}.", file=sys.stderr)
-    if d is None:
-        if session.trust(cwd) is None and ask_trust(cwd) is None:
-            return 0
-        d = session.create(cwd, interactive=True, overrides=overrides)
-    app = ui.Interactive(d, cwd, first=getattr(args, "first", None), overrides=overrides)
-    if resumed:
-        bound = [k for k in ("provider", "api_base", "api_key_env") if k in overrides]
-        if bound:                                    # the transcript is in the session's provider format
-            print(f"Ignored for a resumed session: {', '.join('--' + k.replace('_', '-') for k in bound)}.", file=sys.stderr)
-        for key, value in overrides.items():         # model and effort apply to it, without becoming defaults
-            if key not in bound:
-                app.agent.cfg[key] = value
-    return app.run()
 
 
 def cmd_sessions(args: argparse.Namespace) -> int:
@@ -843,10 +760,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     proxies = [f"{k}={_proxy_display(_os.environ[k])}" for k in ("HTTPS_PROXY", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY")
                if _os.environ.get(k)]
     row(True, "proxy", ", ".join(proxies) if proxies else "none")
-    editor = _os.environ.get("VISUAL") or _os.environ.get("EDITOR") or "unset"
-    clip = ("osascript" if sys.platform == "darwin"
-            else shutil.which("wl-paste") or shutil.which("xclip") or "none")
-    row(True, "tools", f"editor={editor}, clipboard={clip}, node={'yes' if shutil.which('node') else 'no'}")
+    row(True, "tools", f"node={'yes' if shutil.which('node') else 'no'}")
     # 5. Disk usage under ~/.freehand
     sizes = {name: _dir_bytes(home / name) for name in ("sessions", "trace", "snapshots", "trash")}
     total = sum(sizes.values())
@@ -990,18 +904,17 @@ def cmd_update(args: argparse.Namespace) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="freehand", description="An agent harness that leaves the decisions to the model. "
-                                     "Run without a command for an interactive session in the current directory.")
+                                     "Runs headless: `freehand -p \"<task>\"`.")
     parser.add_argument("--version", action="version", version=f"freehand {__version__}")
-    parser.add_argument("-p", "--print", dest="task", metavar="TASK", help="run TASK without the interactive UI; "
-                        "activity goes to stderr, the final summary to stdout. `-p -` reads TASK from standard input")
+    parser.add_argument("-p", "--print", dest="task", metavar="TASK", help="run TASK; activity goes to stderr, the "
+                        "final summary to stdout. `-p -` reads TASK from standard input")
     parser.add_argument("--json", action="store_true", help="with -p: print one JSON event per line on stdout "
                         "(text, tool_start, tool_end, context_edit, ..., then result)")
     parser.add_argument("-c", "--continue", dest="cont", action="store_true",
-                        help="continue the most recent session in this directory (with -p: TASK is its next message)")
+                        help="with -p: TASK is the next message of the most recent session in this directory")
     parser.add_argument("--resume", nargs="?", const="", metavar="SESSION",
-                        help="resume a session by ID (prefix), or pick one from this directory")
-    parser.add_argument("--fork", "--fork-session", dest="fork", action="store_true",
-                        help="with --resume or -c: go on in a copy of the session, leaving it as it was")
+                        help="with -p: TASK is the next message of the session with this ID (a prefix is enough), "
+                             "or of the most recent one here")
     parser.add_argument("--model", dest="session_model", help="model for this session")
     parser.add_argument("--effort", dest="session_effort", choices=["none", "low", "medium", "high", "xhigh", "max"],
                         help="reasoning effort for this session, among those the model takes (none: thinking off)")
@@ -1100,12 +1013,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--model", help=f"model slug (default: preset model, or {CHECK_MODEL} on OpenAI)")
     p.add_argument("--effort", default="low", choices=["low", "medium", "high"], help="reasoning effort (default low)")
     p.set_defaults(func=cmd_check)
-    commands = set(sub.choices)
-    rest, first = first_message(sys.argv[1:] if argv is None else list(argv), commands)
-    args = parse(parser, rest)
-    args.first = first
-    if first is not None and args.task is not None:
-        parser.error(f"give the task once: after -p, or as {first!r} without -p")
+    args = parse(parser, sys.argv[1:] if argv is None else list(argv))
     from freehand import session
     try:
         session.read_settings()
@@ -1132,7 +1040,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
     if args.task is not None:
         return run_print(args.task, cwd, overrides, args.json, cont=args.cont, resume=args.resume)
-    return run_interactive(cwd, args, overrides)
+    print(NO_INTERACTIVE, file=sys.stderr)
+    return 2
 
 if __name__ == "__main__":
     sys.exit(main())

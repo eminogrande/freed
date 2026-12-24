@@ -9,7 +9,6 @@ import sys
 import pytest
 
 from fakes import FakeResponses, call, meta, say
-from repl_driver import Driver, wait_until
 from freehand import cli, session
 from freehand.runtime import auth, providers
 
@@ -118,21 +117,16 @@ def test_a_key_for_another_service_is_saved_under_the_name_config_json_uses(monk
     assert cli.main(["logout", "--key-env", "GATEWAY_API_KEY"]) == 0 and providers.api_key("GATEWAY_API_KEY") is None
 
 
-def test_a_message_without_credentials_is_kept_in_the_input_and_nothing_is_sent(tmp_path, monkeypatch):
-    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    auth.Store().set_api_key("OPENAI_API_KEY", "sk-about-to-go")              # so the session starts at the input
-    d = session.create(tmp_path, interactive=True)
-    drv = Driver(d, tmp_path)
-    auth.Store().set_api_key("OPENAI_API_KEY", None)
-    drv.send("hello there\r")
-    wait_until(lambda: drv.app.asking == "Set up Freehand", what="the ways to sign in")
-    drv.send("\x1b")                                                          # not now
-    wait_until(lambda: drv.app.prompt.app.is_running and drv.app.prompt.buffer.text == "hello there",
-               what="the message back in the input")
-    assert not drv.app.busy and drv.app.prefill == "" and drv.app.turns_started == 0
-    assert "Nothing to sign requests with yet: /login brings the choices back." in drv.out
-    drv.send("\x15")                                                          # ctrl+u: clear the input, then leave
-    drv.quit()
+def test_without_a_task_nothing_starts_and_the_headless_form_is_named(tmp_path, monkeypatch, capsys):
+    """There is no interactive terminal interface any more: a task is given with -p."""
+    import importlib.util
+    monkeypatch.chdir(tmp_path)
+    for argv in ([], ["-c"], ["--resume", "abc"]):
+        assert cli.main(argv) == 2
+    err = capsys.readouterr().err
+    assert "headless only" in err and 'freehand -p "<task>"' in err
+    assert not session.sessions_dir().exists()           # nothing was started
+    assert [importlib.util.find_spec(f"freehand.{m}") for m in ("tui", "style", "terminal_theme")] == [None] * 3
 
 
 # ---- what the first message carries -------------------------------------------------------------------------------- #

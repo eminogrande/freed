@@ -1,4 +1,4 @@
-"""Interactive sessions: turns that end on a reply, interrupts, sessions on disk, the display and the REPL."""
+"""Sessions: turns that end on a reply, interrupts, sessions on disk, and what a headless run shows."""
 from __future__ import annotations
 
 import io
@@ -10,14 +10,11 @@ import threading
 import time
 
 import pytest
-from prompt_toolkit.key_binding import KeyPress
-from prompt_toolkit.keys import Keys
 from rich.console import Console
 
 from fakes import FakeResponses, call, developer_texts, load_runtime, make_session, say, transcript
-from repl_driver import Driver, wait_until
 from freehand import cli, session, ui
-from freehand.runtime import agent as runtime, progress
+from freehand.runtime import agent as runtime
 
 
 # ---- turns ------------------------------------------------------------------------------------------------------------ #
@@ -233,146 +230,7 @@ def test_renderer_shows_text_commands_output_and_context_edits():
     assert " ◆ The model edited its own context · 40 → 12 items" in out
 
 
-def test_live_commands_fold_into_one_summary_line_and_thinking_stays_out():
-    """A run of shell commands folds into "Read 1 file, listed 1 directory, ran 1 shell command" once
-    something else comes; reasoning summaries are not printed (only with /thinking full). A command that failed
-    stays in sight under the summary, with how it ended and the end of its output."""
-    buf = io.StringIO()
-    r = ui.Renderer(Console(file=buf, force_terminal=False, width=100, highlight=False), live=True)
-    r("stream", {"event": "response.reasoning_summary_text.delta", "data": {"delta": "**Looking around**\n\nI will list."}})
-    r("stream", {"event": "response.reasoning_summary_part.done", "data": {}})
-    for cmd, result in [("cd /x && ls -la", "a\n[exit 0, 0.1s]"), ("cat a.txt", "hi\n[exit 0, 0.1s]"),
-                        ("pytest -q", "boom\n[exit 1, 2.0s]")]:
-        r("tool_start", {"name": "bash", "args": {"command": cmd}})
-        r("tool_end", {"name": "bash", "args": {"command": cmd}, "result": result})
-    r("stream", {"event": "response.output_text.delta", "data": {"delta": "Done.\n"}})
-    r("stream", {"event": "response.completed", "data": {}})
-    out = buf.getvalue()
-    assert "Looking" not in out and "cat a.txt" not in out and "ls -la" not in out
-    assert " ├─ Read 1 file, listed 1 directory, ran 1 shell command · 1 failed" in out
-    failed = out.split("1 failed\n")[1].splitlines()
-    assert failed[0].startswith(" │    $ pytest -q") and failed[0].endswith("exit 1 · 2.0s")
-    assert failed[1] == " │      boom"
-    assert out.index("ran 1 shell command") < out.index("Done.")
-    assert ui.command_kind("rg -n foo src") == "search" and ui.command_kind("python3 x.py") == "run"
-
-
-@pytest.mark.parametrize("command, kind", [
-    ("cat > calc.py << 'EOF'\ndef add(a, b):\n    return a + b\nEOF\n", "run"),   # Claude Haiku's edit, read as "Read"
-    ("cat a >> b", "run"), ("echo x | tee out.txt", "run"), ("sed -i '' 's/a/b/' f.py", "run"),
-    ("find . -name '*.pyc' -delete", "run"),
-    ("cat a.txt 2>/dev/null", "read"), ("head -5 f > /dev/null", "read"), ("grep -n x f 2>&1", "search"),
-    ("sed -n 1,5p f.py", "run"), ("ls -la", "list"),
-])
-def test_a_command_that_writes_a_file_is_not_summed_up_as_reading_it(command, kind):
-    assert ui.command_kind(command) == kind
-
-
 # ---- REPL and CLI ------------------------------------------------------------------------------------------------------- #
-def test_repl_sends_a_message_with_context_runs_a_command_and_quits(tmp_path):
-    srv = FakeResponses([[say("Hello from the model.")]])
-    try:
-        session.save_setting("api_base", srv.url)
-        d = session.create(tmp_path, interactive=True)
-        drv = Driver(d, tmp_path)
-        drv.turn("hello there")
-        drv.send("/status\r")
-        wait_until(lambda: "model calls 1" in drv.out, what="/status output")
-        drv.quit()
-    finally:
-        srv.close()
-    sent = srv.requests[0]
-    first = sent["input"][0]["content"][0]["text"]
-    assert first.startswith("<context>\n<environment>") and first.endswith("</context>\n\nhello there")
-    assert sent["instructions"].endswith(session.INTERACTIVE_NOTE + progress.PROMPT)    # progress updates: on
-    assert sent["reasoning"]["summary"] == "auto"
-    assert "Hello from the model." in drv.out and "Session saved" in drv.out
-
-
-def test_typing_while_the_model_works_is_delivered_at_its_next_step(tmp_path):
-    srv = FakeResponses([[call("bash", 1, command="sleep 1.5; echo slept")], [say("Checked both.")]])
-    try:
-        session.save_setting("api_base", srv.url)
-        drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
-        drv.send("check a\r")
-        wait_until(lambda: drv.app.busy and srv.requests, what="the first model call")
-        drv.send("also check b\r")
-        wait_until(lambda: drv.app.queued == ["also check b"], what="the queued message")
-        drv.wait_idle()
-        drv.quit()
-    finally:
-        srv.close()
-    assert len(srv.requests) == 2
-    second = srv.requests[1]["input"]
-    texts = [c.get("text", "") for i in second if i.get("role") == "user" for c in i["content"]]
-    assert texts[-1] == "also check b"
-    out_at = max(n for n, i in enumerate(second) if i.get("type") == "function_call_output")
-    user_at = max(n for n, i in enumerate(second) if i.get("role") == "user")
-    assert user_at > out_at and "Checked both." in drv.out
-    assert drv.out.index("also check b") < drv.out.index("Checked both.")      # shown when the model received it
-
-
-def test_esc_stops_a_running_command_and_the_session_goes_on(tmp_path):
-    srv = FakeResponses([[call("bash", 1, command="echo $$ > pid; sleep 30")], [say("Stopped, as you asked.")]])
-    try:
-        session.save_setting("api_base", srv.url)
-        drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
-        drv.send("run the long job\r")
-        wait_until(lambda: (tmp_path / "pid").exists() and (tmp_path / "pid").read_text().strip(), what="the command")
-        t0 = time.time()
-        drv.send("\x1b")
-        drv.wait_idle()
-        assert time.time() - t0 < 5
-        assert "Interrupted" in drv.out
-        pid = int((tmp_path / "pid").read_text())
-        wait_until(lambda: subprocess.run(["ps", "-p", str(pid)], capture_output=True).returncode != 0,
-                   what="the command's process to exit")
-        drv.turn("ok, what happened?")
-        drv.quit()
-    finally:
-        srv.close()
-    sent = srv.requests[1]["input"]
-    outputs = [i["output"] for i in sent if i.get("type") == "function_call_output"]
-    assert outputs == ["[interrupted by the user before this finished]"]
-    assert any("interrupted your previous turn" in t for t in developer_texts(sent))
-
-
-def test_ctrl_c_cuts_a_model_response_that_is_still_streaming(tmp_path):
-    from http.server import BaseHTTPRequestHandler
-
-    from test_runtime import serve
-    hold = threading.Event()
-
-    class Handler(BaseHTTPRequestHandler):
-        def log_message(self, *a):
-            pass
-
-        def do_POST(self):
-            self.rfile.read(int(self.headers["Content-Length"]))
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.end_headers()
-            self.wfile.write(b'event: response.created\ndata: {"type": "response.created", "response": {}}\n\n')
-            self.wfile.flush()
-            hold.wait(30)                              # the model "thinks" until the test ends
-
-    server, url = serve(Handler)
-    try:
-        session.save_setting("api_base", url)
-        drv = Driver(session.create(tmp_path, interactive=True), tmp_path)
-        drv.send("think hard\r")
-        wait_until(lambda: drv.app.busy and drv.app.agent._resp is not None, what="the open response")
-        t0 = time.time()
-        drv.send("\x03")
-        drv.wait_idle()
-        assert time.time() - t0 < 5 and "Interrupted" in drv.out
-        drv.quit()
-    finally:
-        hold.set()
-        server.shutdown()
-        server.server_close()
-
-
 def test_print_mode_writes_the_summary_to_stdout(tmp_path, monkeypatch, capsys):
     srv = FakeResponses([[call("bash", 1, command="echo hi")], [say("said hi")]])
     try:
@@ -401,58 +259,6 @@ def test_replies_render_as_markdown_blocks():
     assert "│ a │ b │" in out and "├───┼───┤" in out                         # tables in full boxes
     assert "x = 1" in out and "y = 2" in out and "```" not in out           # the blank line stayed inside the block
     assert out.index("x = 1") < out.index("y = 2") < out.index("after")
-
-
-def test_esc_esc_rewinds_the_conversation_and_the_files_to_before_a_message(tmp_path):
-    """Esc Esc on an empty input lists your messages; going back before one restores the
-    files and the conversation from it on, and puts the message back in the input."""
-    srv = FakeResponses([[say("one")], [call("bash", 1, command="echo hi > made.txt")], [say("two")]])
-    try:
-        session.save_setting("api_base", srv.url)
-        work = tmp_path / "work"                       # not the folder that holds the sessions
-        work.mkdir()
-        d = session.create(work, interactive=True)
-        drv = Driver(d, work)
-        drv.turn("first message")
-        drv.turn("second message")
-        assert (work / "made.txt").exists()
-        for _ in range(2):                              # a lone Esc from a pipe waits for more input: press it
-            app = drv.app.prompt.app
-            app.loop.call_soon_threadsafe(lambda: (app.key_processor.feed(KeyPress(Keys.Escape)),
-                                                   app.key_processor.process_keys()))
-            time.sleep(0.3)
-        wait_until(lambda: not drv.app.prompt.app.is_running, what="the rewind list")
-        time.sleep(0.5)
-        drv.send("\r")                                  # the newest message is selected
-        time.sleep(0.5)
-        drv.send("\r")                                  # Restore code and conversation
-        wait_until(lambda: drv.app.prompt.app.is_running and drv.app.prompt.buffer.text == "second message",
-                   what="the message back in the input")
-        texts = [ui.user_item_text(i) for i in drv.app.agent.items]
-        drv.send("\x15")                                # clear the input, then quit
-        drv.quit()
-    finally:
-        srv.close()
-    assert not (work / "made.txt").exists()
-    assert any("first message" in t for t in texts) and not any("second message" in t for t in texts)
-    users = [e["text"] for e in ui.export.timeline(d) if e["kind"] == "user"]
-    assert users == ["first message"]
-    assert "Rewound to before “second message”" in drv.out
-
-
-def test_the_terminal_names_a_session_after_its_first_exchange(tmp_path, monkeypatch):
-    monkeypatch.setattr(session, "auto_titles", lambda: True)
-    srv = FakeResponses([[say("Hello from the model.")], [say("Greeting the model")]])
-    try:
-        session.save_setting("api_base", srv.url)
-        d = session.create(tmp_path, interactive=True)
-        drv = Driver(d, tmp_path)
-        drv.turn("hello there")
-        wait_until(lambda: session.info(d).get("title") == "Greeting the model", what="the name")
-        drv.quit()
-    finally:
-        srv.close()
-    assert len(srv.requests) == 2
 
 
 def test_instruction_fallbacks_setting_turns_claude_md_off(tmp_path):

@@ -8,16 +8,16 @@ hygiene = SimpleNamespace(**runpy.run_path(str(ROOT / ".github/scripts/pr_hygien
 
 
 def test_visual_change_without_proof_triggers_reminder():
-    notes = hygiene.evaluate_pr(["src/freehand/tui.py"], "Updated button spacing.", "fix/spacing")
+    notes = hygiene.evaluate_pr(["src/freehand/ui.py"], "Updated button spacing.", "fix/spacing")
     assert len(notes) == 1
     assert "Visual proof" in notes[0]
 
 
 def test_visual_change_with_screenshot_or_code_snippet_passes():
     assert hygiene.evaluate_pr(
-        ["src/freehand/tui.py"],
+        ["src/freehand/export.py"],
         "![after](https://github.com/user-attachments/assets/abc)",
-        "fix/tui",
+        "fix/export",
     ) == []
     assert hygiene.evaluate_pr(
         ["src/freehand/ui.py"],

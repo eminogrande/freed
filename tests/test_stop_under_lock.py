@@ -118,22 +118,13 @@ def test_output_shared_between_turns_goes_after_what_another_window_did(tmp_path
 def test_output_is_not_shared_into_a_turn_another_window_is_running(tmp_path):
     session.set_trust(tmp_path, True)
     c = control.Controller(session.create(tmp_path, interactive=True), tmp_path)
-    output = io.StringIO()
-    app = ui.Interactive(session.create(tmp_path, interactive=True), tmp_path,
-                         console=Console(file=output, width=160, force_terminal=False))
-    for d in (c.dir, app.dir):
-        (d / ".state").mkdir(exist_ok=True)
-    with open(c.dir / ".state" / "session.lock", "a+") as web, open(app.dir / ".state" / "session.lock", "a+") as tty:
-        fcntl.flock(web, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        fcntl.flock(tty, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        before = [saved(d) for d in (c.dir, app.dir)]
+    (c.dir / ".state").mkdir(exist_ok=True)
+    with open(c.dir / ".state" / "session.lock", "a+") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)   # another window of this session runs a turn
+        before = saved(c.dir)
         event = c.shell("echo from-the-browser")
-        app.shell("!echo from-the-terminal")
-        assert [saved(d) for d in (c.dir, app.dir)] == before
+        assert saved(c.dir) == before                     # its transcript is not this one's to write now
     assert event["shared"] is False and "from-the-browser" in event["output"] and c.elsewhere
-    shown = " ".join(output.getvalue().split())
-    assert "from-the-terminal" in shown and "this output was not shared" in shown
-    assert "The model will see this output" not in shown
     # once the other window is done, the same command is shared as before
     assert c.shell("echo from-the-browser")["shared"] is True
     assert said_by_the_person(c.dir) == ["[exit 0]"]

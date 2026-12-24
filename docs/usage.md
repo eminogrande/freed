@@ -6,15 +6,13 @@
 freehand login openai     # save an API key (also: login anthropic); it is asked for, never an argument
 freehand status           # which credentials are there
 cd your/project
-freehand                  # interactive session in this directory
-freehand -c               # continue the last session here (--resume to pick one)
 freehand -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
 freehand -p "..." --json  # headless with one JSON event per line on stdout
 freehand -c -p "and now the tests"   # headless: the next message of the last session here (--resume ID for another)
 git diff | freehand -p -  # headless: the task is read from standard input
 freehand check            # a few small live requests that confirm the sign-in works end to end
-freehand --provider anthropic        # Claude through the Anthropic API (ANTHROPIC_API_KEY)
-freehand --provider openai-chat --api-base https://openrouter.ai/api/v1 --model <id> --api-key-env OPENROUTER_API_KEY
+freehand -p "fix the test" --provider anthropic        # Claude through the Anthropic API (ANTHROPIC_API_KEY)
+freehand -p "fix the test" --provider openai-chat --api-base https://openrouter.ai/api/v1 --model <id> --api-key-env OPENROUTER_API_KEY
 freehand models           # the models you can use (--provider for another provider's, --sync to refresh catalog)
 freehand skills           # the skills a session here is told about
 freehand mcp              # MCP servers: list, add (--persistent for long-lived stdio), remove (see below)
@@ -26,9 +24,9 @@ freehand update           # upgrade with whichever tool installed Freehand
 ```
 
 Freehand signs in to no account: it uses an API key, `OPENAI_API_KEY`, or the one saved with
-`freehand login openai`. With nothing to sign in with, an interactive session opens on the choices (paste an OpenAI
-or an Anthropic API key, or how to set up a gateway or a local server) and sends nothing until one is there; a pasted
-key is typed unseen and kept in `~/.freehand/auth.json` only. `/login` brings the same list back at any time.
+`freehand login openai`. With nothing to sign in with, a run says what is missing and exits with status 2; nothing
+is sent. A key typed at `freehand login` is read unseen and kept in `~/.freehand/auth.json` only. There is no
+interactive interface: `freehand` without a task says so and exits with status 2.
 
 ## Providers
 
@@ -49,70 +47,11 @@ first-party harness scoring higher.
 `~/.freehand/auth.json`, which only your account can read; a key in the environment is passed on to commands.
 Every setting is in [config.md](config.md).
 
-## In a session
+## In a session (headless output)
 
-The conversation scrolls up: your messages, the model's replies as rendered Markdown, a run of commands as one line
-("Read 2 files, ran 3 shell commands"), and a line whenever the model edits its own context. A command that failed
-stays under that line with how it ended and the end of its output; Ctrl-O shows every command with all of its output.
-While the model works, a line above the input names the command that is running and for how long. Below sit the
-input and a footer with the model, context use and cost.
-
-| Key | What it does |
-|---|---|
-| Enter | send; while the model works, the message is delivered at its next step |
-| ↑, ↓ | go through what you sent; past the newest, back to what you were typing |
-| ↑ on an empty input, while the model works | take back the last queued message before the model reads it |
-| Ctrl-R | search what you sent (also while the model works); the pick goes in the input |
-| Ctrl-F | find words in the conversation: Enter or `n` older, `N` newer, Esc closes |
-| Alt-↑, Alt-↓ (Ctrl-↑, Ctrl-↓) | go to your previous or next message in the conversation |
-| End | back to the newest, after scrolling |
-| Alt-P | switch model |
-| Ctrl-L | draw the screen again |
-| Alt+Enter, Ctrl-J | new line (Shift+Enter too, in terminals that tell it apart) |
-| Ctrl-G, Ctrl-X Ctrl-E | write the message in `$VISUAL` or `$EDITOR`; what is saved comes back to send |
-| Ctrl-Z | suspend to the shell; `fg` brings it back |
-| Esc, Ctrl-C | stop the turn (the model call and the running command); the model keeps what it had written |
-| Esc Esc | clear the input (↑ brings it back), or rewind to before one of your messages |
-| Ctrl-V | paste an image (or drag an image file in) |
-| Ctrl-O | show the commands' output in full (a running one as it comes), and fold it again |
-| PgUp, PgDn | scroll the conversation |
-| Ctrl-D | quit; the conversation stays in the terminal's scrollback (while the model works, a second Ctrl-D) |
-| `?` | list the shortcuts |
-
-Type `/` for commands and `@` for files (the model reads a file itself if it wants to). A long paste is shown
-collapsed. Start a line with `!` to run a command yourself and share its output with the model; `!!` runs it without
-sharing.
-
-| Command | What it does |
-|---|---|
-| `/model`, `/effort`, `/thinking`, `/theme`, `/resume` | arrow-key pickers; `/model` also takes a name it does not list |
-| `/theme auto` | follow terminal appearance where supported; run again to recheck the background |
-| `/resume` keys | Ctrl-A every folder's sessions, Ctrl-R rename, Ctrl-D delete (to `~/.freehand/trash`) |
-| `/init`, `/review` | ask the model to write an AGENTS.md for this repository, or to review the uncommitted changes |
-| `/context` | open the model's editable transcript in `$EDITOR` |
-| `/skills` | the skills this folder's sessions are told about |
-| `/diff` | what the files changed since your last message (`/diff all`: the whole session; `/diff PATH` for one) |
-| `/undo` | restore the files to before one of your messages, one turn at a time |
-| `/copy` | copy the model's last reply as Markdown; `/copy N` the Nth from the end, `/copy code` a code block |
-| `/fork` (or `/branch`) | go on in a copy of this session; it stays as it was (`--resume ID --fork` from the shell) |
-| `/vim` | vim keys in the input, or the usual ones again (`editor_mode` in config) |
-| `/mouse` | leave selection and scrolling to the terminal, or take them back (`mouse` in config) |
-| `/export` | save the session as a self-contained web page |
-| `/status`, `/usage` | model, credentials, context, token use, MCP servers and skills |
-| `/new` (or `/clear`), `/rename` | start a fresh session (in the same folder, as trusted as this one), name this one |
-| `/mcp` | your MCP servers; pick one to list its tools (`/mcp NAME`) |
-| `/login` | paste an API key (typed unseen) |
-| `/logout` | remove a saved key; asks which when there are several |
-| `/help`, `/quit` (or `/exit`) | commands by group and the keys; leave |
-
-With `auto`, supported terminals notify Freehand when their appearance changes. Other terminals are detected at
-startup; run `/theme auto` again to request a fresh background reading. Explicit `light` and `dark` selections stay
-fixed. If the terminal does not answer a fresh query, the current palette stays in use.
-
-A word after `/` that is no command is not sent to the model: Freehand says so and offers the closest one.
-
-A turn longer than 30 seconds rings the terminal bell when it ends; set `"notify": "system"` (macOS notification) or
-`"off"` in `~/.freehand/config.json`.
+A run prints its activity to stderr as it goes: a spinner while the model thinks, each command the model runs as one
+line with how it ended, a line whenever the model edits its own context, the reply as it is written and a last status
+line. The model's final reply goes to stdout when the run ended well. See [Headless runs](#headless-runs).
 
 ## What the model is given
 
@@ -143,7 +82,7 @@ it was. `/NAME` (a skill's name) asks the model to use that skill.
 ### Your own commands
 
 A Markdown file in `~/.freehand/commands/` (and, in a folder you trust, in `.freehand/commands/` of the repository)
-is a command named after it, in the terminal: `/fix-issue 42` sends the text of `fix-issue.md`,
+is a command named after it, in a headless task: `/fix-issue 42` sends the text of `fix-issue.md`,
 with `42` put in at `$ARGUMENTS` (or after the text). A `description:` between `---` lines at the top is shown in
 the `/` menu. It sends a message as you would type it; Freehand's own commands keep their names.
 
@@ -182,8 +121,8 @@ not start (no credentials, no task) and 130 when interrupted.
 - Nobody is asked whether to trust the folder, so a folder you have not trusted runs without its `AGENTS.md` and
   project skills, and stderr says so when it has them.
 - A task or message that is a slash command of the kind that is a message (your own, a trusted project's, a
-  skill, `/init`, `/review`) is sent as the text it stands for, as in the terminal. Freehand's own commands
-  (`/model`, `/undo`, ...) are interactive only.
+  skill, `/init`, `/review`) is sent as the text it stands for. Freehand's own commands (`/model`, `/undo`, ...)
+  are not part of a headless run.
 
 With `--json`, stdout carries one JSON object per line instead:
 
@@ -209,8 +148,9 @@ calls, does whatever your account can do: read and write any of your files, use 
 credentials. That is by design: you draw the boundary around Freehand, not inside it. For a repository or a task
 you do not trust, run Freehand in a container or a VM ([container.md](container.md) has a ready setup).
 
-The first interactive start in a folder asks whether you trust it; the answer is kept per repository under `projects`
-in `~/.freehand/config.json`. Trust decides one thing: whether the folder's `AGENTS.md` (or `CLAUDE.md`) and its
+Nobody is asked whether you trust a folder: the answer is kept per repository under `projects` in
+`~/.freehand/config.json`, where you write `"trusted"` or `"untrusted"` for a path yourself. Trust decides one
+thing: whether the folder's `AGENTS.md` (or `CLAUDE.md`) and its
 project skills (`.agents/skills/`, `.freehand/skills/`) go into the first message of a session. A folder you have
 not trusted cannot add instructions to the model that way. It does not limit what commands can do.
 

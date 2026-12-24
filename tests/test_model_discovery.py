@@ -16,7 +16,6 @@ import pytest
 
 from freehand import cli, connections, session
 from freehand.runtime import auth
-from repl_driver import Driver, wait_until
 PRIVATE = "fixture-private-response"
 
 
@@ -112,19 +111,6 @@ def test_missing_anthropic_key_keeps_freehands_own_guidance(monkeypatch, capsys)
         "api_base": "https://anthropic.example/v1"}})
     assert cli.cmd_models(argparse.Namespace(provider=None, sync=False)) == 1
     assert variable in capsys.readouterr().err
-
-
-def test_terminal_picker_uses_safe_error(model_service):
-    configure(model_service)
-    driver = Driver(session.create(Path.cwd(), interactive=True), Path.cwd())
-    try:
-        driver.send("/model\r")
-        wait_until(lambda: "Authentication failed (HTTP 401)" in driver.out,
-                   timeout=15, what="safe model discovery error")
-        driver.wait_idle()
-        assert PRIVATE not in driver.out
-    finally:
-        driver.quit()
 
 
 def test_the_models_command_bounds_its_model_requests(monkeypatch, capsys):
