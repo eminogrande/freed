@@ -34,7 +34,8 @@ freehand -p "fix the failing test" --json  # one JSON event per line
 freehand -c -p "now run the tests"         # continue the last session here
 ```
 
-Activity goes to stderr and the final answer to stdout. See [usage](docs/usage.md) for every command and
+Freehand's activity goes to stderr and the final answer to stdout. Read one task from stdin with
+`git diff | freehand -p -`; see [usage](docs/usage.md) for every command and
 [configuration](docs/config.md) for settings.
 
 ## Update
