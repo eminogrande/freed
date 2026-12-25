@@ -9,7 +9,7 @@ reuse a green result from a different commit on `main`.
 The shared checks include:
 
 - one quick gate for Python lint, workflow syntax, CI contracts, documentation assets and package builds;
-- the tests on macOS and Linux, each on Python 3.10 and 3.14;
+- the tests on Linux, on Python 3.10 and 3.14;
 - standard-library runtime imports on Python 3.9;
 - installation through `install.sh` on Linux;
 - a final result that rejects failed, cancelled, missing or unexpectedly skipped checks.
