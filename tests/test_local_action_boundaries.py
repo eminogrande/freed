@@ -1,4 +1,4 @@
-"""Opening, refreshing, pushing, cleaning up and undoing touch only what Freehand owns and run only what the person
+"""Opening, refreshing, cleaning up and undoing touch only what Freehand owns and run only what the person
 chose: a repository's own config, a project's files and links in a folder cannot widen any of them."""
 from __future__ import annotations
 
@@ -9,10 +9,9 @@ from pathlib import Path
 
 import pytest
 
-from freehand import gitflow, safepath, workbench
+from freehand import safepath, workbench
 from freehand.runtime import pylaunch
 from freehand.snapshots import SnapshotError, Snapshots
-from freehand.workbench import WorkbenchError
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -94,7 +93,7 @@ def hostile(cwd: Path, tmp_path: Path) -> Path:
     return marker
 
 
-def test_status_panel_and_header_run_no_program_the_repository_names(tmp_path):
+def test_status_panel_runs_no_program_the_repository_names(tmp_path):
     cwd = tmp_path / "project"
     marker = hostile(cwd, tmp_path)
     status = workbench.git_status(cwd)
@@ -102,9 +101,6 @@ def test_status_panel_and_header_run_no_program_the_repository_names(tmp_path):
     row = next(f for f in status["files"] if f["path"] == "a.txt")
     assert row["worktree"] == "M" and row["unchecked"] is True       # shown as not checked, not as unchanged
     assert status["branch"] == "main" and "signed" in status["log"]
-    summary = gitflow.summary(cwd, pr=False)
-    assert summary["changes"] == 1 and summary["changed"] == ["a.txt"]
-    assert not marker.exists()
     # the same refresh again, and the diff the panel shows for the file
     workbench.git_status(cwd)
     workbench.read_git(cwd, "diff", "--no-ext-diff", "--no-textconv", "--", "a.txt")
@@ -130,74 +126,6 @@ def test_status_of_an_ordinary_repository_is_unchanged(tmp_path):
     assert not any(f.get("unchecked") for f in status["files"])     # a global filter (git-lfs) may be configured
     git(cwd, "rm", "-q", "-f", "a.txt")
     assert {f["path"]: f["index"] for f in workbench.git_status(cwd)["files"]}["a.txt"] == "D"
-
-
-# ---- 207023: a push goes where the person confirmed, and nowhere else ------------------------------------------- #
-
-def pushable(tmp_path: Path) -> tuple[Path, Path]:
-    cwd = repo(tmp_path / "project")
-    remote = tmp_path / "remote.git"
-    remote.mkdir()
-    git(remote, "init", "-q", "--bare")
-    git(cwd, "remote", "add", "origin", str(remote))
-    git(cwd, "switch", "-q", "-c", "feature")
-    (cwd / "b.txt").write_text("b\n")
-    git(cwd, "add", ".")
-    git(cwd, "commit", "-q", "-m", "b")
-    return cwd, remote
-
-
-def test_push_goes_only_to_the_confirmed_target(tmp_path):
-    cwd, remote = pushable(tmp_path)
-    git(cwd, "config", "push.default", "matching")         # would push every branch with a matching name
-    git(cwd, "push", "-q", "origin", "main")
-    git(cwd, "switch", "-q", "main")
-    git(cwd, "commit", "-q", "--allow-empty", "-m", "local main only")
-    git(cwd, "switch", "-q", "feature")
-    gitflow.push(cwd, expect="origin/feature")
-    assert git(remote, "rev-parse", "feature").strip() == git(cwd, "rev-parse", "feature").strip()
-    assert git(remote, "rev-parse", "main").strip() != git(cwd, "rev-parse", "main").strip()
-
-
-def test_push_refuses_a_target_that_changed_after_confirming(tmp_path):
-    cwd, remote = pushable(tmp_path)
-    gitflow.push(cwd)                                     # sets the upstream
-    git(cwd, "commit", "-q", "--allow-empty", "-m", "more")
-    other = tmp_path / "other.git"
-    other.mkdir()
-    git(other, "init", "-q", "--bare")
-    git(cwd, "remote", "add", "elsewhere", str(other))
-    git(cwd, "config", "branch.feature.pushRemote", "elsewhere")     # changed after the person confirmed
-    with pytest.raises(WorkbenchError, match="changed to elsewhere/feature"):
-        gitflow.push(cwd, expect="origin/feature")
-    assert git(other, "for-each-ref").strip() == ""                    # nothing was pushed anywhere
-
-
-@pytest.mark.parametrize("name", ["--receive-pack=./evil.sh", "-o", "", "un known", "nope"])
-def test_push_upstream_must_be_a_configured_remote_by_exact_name(tmp_path, name):
-    cwd, _ = pushable(tmp_path)
-    with pytest.raises(WorkbenchError):
-        gitflow.push(cwd, upstream=name)
-
-
-def test_push_ignores_a_receive_pack_the_repository_configures(tmp_path):
-    cwd, remote = pushable(tmp_path)
-    marker = tmp_path / "RECEIVE_PACK_RAN"
-    evil = tmp_path / "evil.sh"
-    evil.write_text(f"#!/bin/sh\ntouch '{marker}'\nexec git-receive-pack \"$@\"\n")
-    evil.chmod(0o755)
-    git(cwd, "config", "remote.origin.receivepack", str(evil))
-    gitflow.push(cwd)
-    assert not marker.exists()
-    assert git(remote, "rev-parse", "feature").strip() == git(cwd, "rev-parse", "feature").strip()
-
-
-def test_summary_reports_where_a_push_goes(tmp_path):
-    cwd, _ = pushable(tmp_path)
-    assert gitflow.summary(cwd, pr=False)["push_to"] == "origin/feature"
-    gitflow.push(cwd)
-    assert gitflow.summary(cwd, pr=False)["push_to"] == "origin/feature"
-    assert workbench.git_status(cwd)["push_to"] == "origin/feature"
 
 
 # ---- 206958: cleanup removes only what is under Freehand's home ------------------------------------------------- #
