@@ -49,7 +49,8 @@ line. The model's final reply goes to stdout when the run ended well. See [Headl
 The first message of a session carries the environment (cwd, OS, shell, date, git root), your own
 `~/.freed/AGENTS.md` if you keep one, every `AGENTS.md` from the repository root down to the current directory
 (`CLAUDE.md` where a directory has no `AGENTS.md`), and one line per skill. The system prompt is
-[`src/freed/prompt.md`](../src/freed/prompt.md): seven lines.
+[`src/freed/prompt.md`](../src/freed/prompt.md) — seven lines — or the text of your `~/.freed/soul.md` when you
+keep one (see [Tools and the soul file](#tools-and-the-soul-file)).
 
 ## Skills
 
@@ -79,7 +80,8 @@ It sends a message as you would type it.
 
 ## MCP servers
 
-Freed gives the model one tool, bash, and MCP does not change that: a server is reached with a command.
+The tools of a configured server are offered to the model as tools of its own (`mcp__<server>__<tool>`), named by
+the session's `tools` list (see below). The same server is also reached from bash with a command.
 
 ```bash
 freed mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/notes   # a server started as a process
@@ -94,11 +96,30 @@ Servers are kept under `mcp_servers` in `~/.freed/config.json`. `${NAME}` in `--
 read from the environment at each call, so a token does not have to be in the file.
 
 A session whose first message is sent while servers are set up is told their names and the `tools` and `call`
-commands, nothing more. The model lists a server's tools when it wants them, so no tool description is in the
-context before that, and a session without servers starts as it always did.
+commands. A server that cannot list its tools costs its tools, not the run: a harness note says so.
 
 A server is started (or connected to) for each call, with your permissions, like any other command. Tools are all
 this client asks a server for; a server's own requests (sampling, roots, elicitation) are declined. A repository cannot add servers.
+
+## Tools and the soul file
+
+The session's `tools` list decides what the model is offered: `bash`, `mcp:*` for every configured MCP server,
+`mcp:<server>` for one server's tools, `mcp:<server>/<tool>` for one tool. The default is `["bash", "mcp:*"]`.
+A tool call for a tool the model was not offered comes back as `unknown tool <name>`.
+
+`~/.freed/soul.md` is one instance's role, for a fleet of small agents with one role each:
+
+```markdown
+---
+tools: mcp:memory, mcp:paymentrequired
+skills: memory, x402-pay
+---
+You are the chief. You plan and delegate; you never write code.
+```
+
+Its text becomes the session's prompt (instead of `prompt.md`), `tools` is copied into the session's `config.json`,
+and `skills` limits the skills the session is told about. A soul naming no `bash` never offers the model bash.
+Without a soul file a session starts as it always did.
 
 ## Headless runs
 
@@ -161,6 +182,7 @@ See the [security model](security.md).
 | `~/.freed/auth.json` | credentials (mode 0600): saved API keys |
 | `~/.freed/config.json` | your settings: every key is in [config.md](config.md) |
 | `~/.freed/AGENTS.md` | your own instructions for every session |
+| `~/.freed/soul.md` | one role's prompt and tools (optional) |
 | `~/.freed/skills/` | your skills |
 | `~/.freed/sessions/` | one directory per session: transcript, journal, call trace |
 | `~/.freed/models.json` | cached model list and context windows |

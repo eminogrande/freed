@@ -34,7 +34,7 @@ from rich.table import Table
 from rich.text import Text
 from rich.theme import Theme
 
-from freed import __version__, connections, hooks, session, usercommands
+from freed import __version__, connections, hooks, session, tools, usercommands
 from freed.runtime import auth, osutil, providers
 from freed.runtime.agent import Agent
 
@@ -889,6 +889,7 @@ def run_headless(session_dir: Path, *, console: Console, json_out: Any = None, m
     as its next message (*overrides*: the model and effort for this run) and ends when the model replies."""
     agent = Agent(session_dir)
     agent.log_to_stderr = False
+    agent.tools_hook = lambda: tools.configure(agent)
     # Agent.__init__ keeps DEFAULT_CONFIG["workdir"] ("/app") until start()/run() reads config.json.
     try:
         saved_cfg = json.loads(osutil.read_text((session_dir / "config.json")))

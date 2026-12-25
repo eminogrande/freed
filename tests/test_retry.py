@@ -233,12 +233,11 @@ def test_failed_reasoning_does_not_return_after_reloading_history(runner):
 
 
 def test_retry_settings_validate_and_apply_to_new_sessions_only(tmp_path):
-    from freed import session, workbench
-    from freed.workbench import WorkbenchError
+    from freed import connections, session
 
     values = {"request_max_retries": 0, "stream_max_retries": 2, "unbounded_connection_retries": False,
               "stream_idle_timeout_ms": 60000, "retry_budget_s": None}
-    workbench.validate_advanced(values)
+    connections.validate_advanced(values)
     existing = session.create(tmp_path, interactive=True)
     before = (existing / "config.json").read_bytes()
     for key, value in values.items():
@@ -250,8 +249,8 @@ def test_retry_settings_validate_and_apply_to_new_sessions_only(tmp_path):
     for key, value in [("request_max_retries", -1), ("stream_max_retries", 101),
                        ("request_max_retries", True), ("stream_idle_timeout_ms", 0),
                        ("unbounded_connection_retries", "false")]:
-        with pytest.raises(WorkbenchError):
-            workbench.validate_advanced({key: value})
+        with pytest.raises(connections.ConnectionsError):
+            connections.validate_advanced({key: value})
     assert {k: session.read_settings().get(k) for k in values} == values
 
 

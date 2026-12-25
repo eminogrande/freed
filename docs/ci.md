@@ -13,7 +13,7 @@ quick checks ──┴─► core + runtime/install ──► CI result
 | Check | Coverage |
 | --- | --- |
 | Quick checks | Python/workflow syntax, CI contracts, documentation assets, wheel and sdist builds; runs once |
-| Core | All tests: Linux/macOS × Python 3.10/3.14, 3 shards each |
+| Core | All tests: Linux × Python 3.10/3.14, 3 shards each |
 | Runtime / install | Python 3.9 imports, Linux CLI install |
 | CI result | Always runs; verifies that every applicable job succeeded and writes a readable summary |
 

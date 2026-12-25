@@ -177,7 +177,7 @@ def test_a_key_typed_for_another_address_is_not_saved_over_the_router_key(keys):
     assert kept[KEY] == ROUTER                              # a connection of its own keeps a key of its own
     assert kept[f"FREED_CONNECTION_{saved['id'].upper()}_API_KEY"] == OTHER
     # the settings in use have no name of their own to save it under: asked for, not borrowed from the router
-    with pytest.raises(connections.WorkbenchError, match="Name the environment variable"):
+    with pytest.raises(connections.ConnectionsError, match="Name the environment variable"):
         connections.mutate({"operation": "save", "id": "current", "name": "Current", "key": OTHER, "config": custom})
     assert auth.Store().api_keys()[KEY] == ROUTER
 

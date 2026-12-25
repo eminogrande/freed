@@ -531,8 +531,9 @@ def result_text(result: dict[str, Any], save_dir: Path | None = None) -> str:
 
 
 def note(names: list[str], command: str) -> str:
-    """What a session's first message says about the servers: their names, and how bash reaches them."""
-    return ("<mcp_servers>\nMCP servers the person has set up, reached from bash: "
+    """What a session's first message says about the servers: their names, and how to inspect them."""
+    return ("<mcp_servers>\nMCP servers the person has set up. A tool one of them offers is called like any other "
+            "tool when the session's tools list enables it; "
             f"`{command} tools <server>` lists a server's tools, `{command} tools <server> <tool>` shows one with its "
-            f"input schema, and `{command} call <server> <tool> '<JSON arguments>'` calls it.\n"
+            f"input schema, and `{command} call <server> <tool> '<JSON arguments>'` calls one from bash.\n"
             + "\n".join(f"- {n}" for n in names) + "\n</mcp_servers>")

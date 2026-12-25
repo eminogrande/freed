@@ -131,7 +131,7 @@ def test_prompt_names_the_real_transcript_path(tmp_path):
     assert f"Your editable context is stored in {h / 'transcript.json'}." in sent
     assert (f"so you can stay more focused and do better work. To view an image, add it as an image_url part to "
             f"{h / 'transcript.json'}; you will see it on the next turn.") in sent
-    assert "Tool: bash." in sent and "finish" not in sent
+    assert "Tools: the tools your session offers you" in sent and "finish" not in sent
     assert "When the task is done, reply without calling a tool" in sent
     assert tool_names(srv.requests[0]) == ["bash"]
     assert "setsid" not in json.dumps(srv.requests[0]["tools"])     # not on macOS; nohup is everywhere

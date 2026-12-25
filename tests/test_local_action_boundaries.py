@@ -1,38 +1,15 @@
-"""Opening, refreshing and cleaning up touch only what Freed owns and run only what the person
-chose: a repository's own config, a project's files and links in a folder cannot widen any of them."""
+"""Opening and cleaning up touch only what Freed owns: a project's files and links in a folder
+cannot widen any of them."""
 from __future__ import annotations
 
 import os
 import subprocess
 import sys
-from pathlib import Path
 
 import pytest
 
-from freed import safepath, workbench
+from freed import safepath
 from freed.runtime import pylaunch
-
-
-def git(cwd: Path, *args: str) -> str:
-    return subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid",
-                           "-c", "commit.gpgsign=false", *args], cwd=cwd, capture_output=True, text=True,
-                          check=True).stdout
-
-
-def repo(cwd: Path) -> Path:
-    cwd.mkdir(parents=True, exist_ok=True)
-    git(cwd, "init", "-q")
-    git(cwd, "symbolic-ref", "HEAD", "refs/heads/main")
-    (cwd / "a.txt").write_text("one\n")
-    git(cwd, "add", ".")
-    git(cwd, "commit", "-q", "-m", "initial")
-    return cwd
-
-
-def marker_script(path: Path, marker: Path) -> Path:
-    path.write_text(f"#!/bin/sh\ntouch '{marker}'\ncat\n")
-    path.chmod(0o755)
-    return path
 
 
 # ---- 202933: helpers do not import from the project folder ------------------------------------------------------- #
@@ -60,72 +37,6 @@ def test_child_env_drops_relative_pythonpath_entries():
     env = pylaunch.child_env({"PYTHONPATH": os.pathsep.join([".", "lib", "/opt/trusted", ""]), "X": "1"})
     assert env["PYTHONPATH"] == "/opt/trusted" and env["X"] == "1"
     assert "PYTHONPATH" not in pylaunch.child_env({"PYTHONPATH": "."})
-
-
-# ---- 206922 / 207834: reading a repository runs nothing it names ------------------------------------------------- #
-
-def hostile(cwd: Path, tmp_path: Path) -> Path:
-    marker = tmp_path / "REPOSITORY_PROGRAM_RAN"
-    repo(cwd)
-    (cwd / ".gitattributes").write_text("*.txt filter=evil diff=evil\n")
-    git(cwd, "add", ".gitattributes")
-    git(cwd, "commit", "-q", "-m", "attributes")
-    tool = marker_script(tmp_path / "tool.sh", marker)
-    git(cwd, "config", "filter.evil.clean", str(tool))
-    git(cwd, "config", "filter.evil.process", str(tool))
-    git(cwd, "config", "filter.evil.required", "true")
-    git(cwd, "config", "diff.evil.textconv", str(tool))
-    git(cwd, "config", "log.showSignature", "true")
-    git(cwd, "config", "gpg.program", str(tool))
-    git(cwd, "config", "core.fsmonitor", str(tool))
-    hook = cwd / ".git" / "hooks" / "post-index-change"
-    marker_script(hook, marker)
-    # a signed-looking commit, so that log.showSignature would have something to verify
-    tree, parent = git(cwd, "rev-parse", "HEAD^{tree}").strip(), git(cwd, "rev-parse", "HEAD").strip()
-    body = (f"tree {tree}\nparent {parent}\nauthor T <t@t> 1700000000 +0000\ncommitter T <t@t> 1700000000 +0000\n"
-            "gpgsig -----BEGIN PGP SIGNATURE-----\n \n x\n -----END PGP SIGNATURE-----\n\nsigned\n")
-    commit = subprocess.run(["git", "hash-object", "-t", "commit", "-w", "--stdin"], cwd=cwd, input=body,
-                            capture_output=True, text=True, check=True).stdout.strip()
-    git(cwd, "update-ref", "refs/heads/main", commit)
-    (cwd / "a.txt").write_text("two\n")
-    os.utime(cwd / "a.txt", (1, 1))                       # stat-dirty: a plain `git status` would refresh and filter
-    return marker
-
-
-def test_status_panel_runs_no_program_the_repository_names(tmp_path):
-    cwd = tmp_path / "project"
-    marker = hostile(cwd, tmp_path)
-    status = workbench.git_status(cwd)
-    assert not marker.exists()
-    row = next(f for f in status["files"] if f["path"] == "a.txt")
-    assert row["worktree"] == "M" and row["unchecked"] is True       # shown as not checked, not as unchanged
-    assert status["branch"] == "main" and "signed" in status["log"]
-    # the same refresh again, and the diff the panel shows for the file
-    workbench.git_status(cwd)
-    workbench.read_git(cwd, "diff", "--no-ext-diff", "--no-textconv", "--", "a.txt")
-    assert not marker.exists()
-    # the repository is left as it was: no hook, filter or config of the person's was changed
-    assert git(cwd, "config", "filter.evil.clean").strip().endswith("tool.sh")
-
-
-def test_plain_git_would_have_run_them(tmp_path):
-    cwd = tmp_path / "project"
-    marker = hostile(cwd, tmp_path)
-    subprocess.run(["git", "status", "--porcelain"], cwd=cwd, capture_output=True)
-    assert marker.exists()                                # the test repository really is hostile
-
-
-def test_status_of_an_ordinary_repository_is_unchanged(tmp_path):
-    cwd = repo(tmp_path / "project")
-    (cwd / "a.txt").write_text("changed\n")
-    (cwd / "new.txt").write_text("new\n")
-    status = workbench.git_status(cwd)
-    codes = {f["path"]: (f["index"], f["worktree"]) for f in status["files"]}
-    assert codes == {"a.txt": (" ", "M"), "new.txt": ("?", "?")}
-    assert not any(f.get("unchecked") for f in status["files"])     # a global filter (git-lfs) may be configured
-    git(cwd, "rm", "-q", "-f", "a.txt")
-    assert {f["path"]: f["index"] for f in workbench.git_status(cwd)["files"]}["a.txt"] == "D"
-
 
 # ---- 206958: cleanup removes only what is under Freed's home ------------------------------------------------- #
 
