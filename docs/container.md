@@ -45,10 +45,10 @@ docker build -t freehand .
 **With an API key** (the simplest): pass it from your environment.
 
 ```bash
-docker run --rm -it -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehand
+docker run --rm -v "$PWD":/work -v freehand-home:/freehand-home -e NURI_API_KEY freehand -p "fix the failing test"
 ```
 
-Use `-e ANTHROPIC_API_KEY` and `--provider anthropic` for Claude, or the variable your gateway uses.
+Use `-e <VAR>` with `--api-key-env <VAR>` for another service, or the variable your gateway uses.
 
 Keep that folder for the container only: do not point an ordinary `freehand` session on your machine at it, since
 the container can write to its settings (hooks among them).
@@ -58,12 +58,11 @@ the container can write to its settings (hooks among them).
 Everything after the image name goes to `freehand`:
 
 ```bash
-docker run --rm -it -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehand          # a session
-docker run --rm -it -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehand -c       # continue it
-docker run --rm -v "$PWD":/work -v freehand-home:/freehand-home -e OPENAI_API_KEY freehand -p "fix the failing test"
+docker run --rm -v "$PWD":/work -v freehand-home:/freehand-home -e NURI_API_KEY freehand -p "fix the failing test"
+docker run --rm -v "$PWD":/work -v freehand-home:/freehand-home -e NURI_API_KEY freehand -c -p "now add a regression test"
 ```
 
-The sessions, the folder's trust answer and `/undo` snapshots stay in the `freehand-home` volume between runs.
+The sessions and the folder's trust answer stay in the `freehand-home` volume between runs.
 
 - **File ownership (Linux).** The container runs as root, so files it creates in the project belong to root. Add
   `--user "$(id -u):$(id -g)" -e HOME=/tmp` to run as you, and use it on every run with that volume: a volume first
