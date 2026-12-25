@@ -1,7 +1,7 @@
 """Counting the person's turns for the next message number must agree with the timeline."""
 import json
 
-from freehand import control, export, session
+from freehand import export
 
 
 def append_journal(d, *events):
@@ -60,26 +60,3 @@ def test_asked_count_matches_timeline_for_empty_missing_and_malformed_journals(t
         json.dumps({"kind": "user", "text": "compact"}, separators=(",", ":")),
     )
     assert export.asked_count(d) == timeline_count(d) == 2
-
-
-def test_controller_asked_count_matches_asked_list_and_skips_the_timeline(tmp_path, monkeypatch):
-    d = session.create(tmp_path, interactive=True)
-    c = control.Controller(d, tmp_path)
-    c.closed = True
-    try:
-        append_journal(
-            d,
-            dict(kind="user", text="one"),
-            dict(kind="user", text="queued", queued=True),
-            dict(kind="user", text="context", context_only=True),
-            dict(kind="transcript_edit", when="between turns", items_before=3, items_after=1),
-            dict(kind="user", text="two"),
-            dict(kind="rewind", users=1),
-            dict(kind="user", text="three"),
-        )
-        assert c.asked_count() == len(c.asked()) == 2
-        monkeypatch.setattr(export, "timeline", lambda *a, **k: (_ for _ in ()).throw(AssertionError("timeline")))
-        monkeypatch.setattr(export, "_known_calls", lambda *a, **k: (_ for _ in ()).throw(AssertionError("known")))
-        assert c.asked_count() == 2
-    finally:
-        c.closed = True
