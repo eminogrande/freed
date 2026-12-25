@@ -115,10 +115,10 @@ def test_a_stream_that_ends_early_is_retried(tmp_path):
 
 
 def test_a_named_api_key_signs_requests(tmp_path, monkeypatch):
-    monkeypatch.setenv("FREEHAND_TEST_KEY", "key-1")
+    monkeypatch.setenv("FREED_TEST_KEY", "key-1")
     srv = FakeRouter([[say("ok")]])
     try:
-        h = make_session(tmp_path, srv.url, api_key_env="FREEHAND_TEST_KEY", max_output_tokens=500)
+        h = make_session(tmp_path, srv.url, api_key_env="FREED_TEST_KEY", max_output_tokens=500)
         assert load_runtime(h).Agent(h).run() == 0
     finally:
         srv.close()
@@ -181,7 +181,7 @@ def test_an_https_request_reaches_the_network_on_every_python():
     # the handler itself (Python 3.12 removed what it once passed on: every HTTPS call failed there).
     import socket
     import urllib.error
-    from freehand.runtime import providers
+    from freed.runtime import providers
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]

@@ -8,7 +8,7 @@ from typing import Any
 import urllib.parse
 
 LIMITS = ("context_window", "max_output_tokens")
-# Freehand's reasoning effort levels, in order; "none" turns thinking off where a model allows that.
+# Freed's reasoning effort levels, in order; "none" turns thinking off where a model allows that.
 LEVELS = ("none", "low", "medium", "high", "xhigh", "max")
 DEFAULT_EFFORTS = ("low", "medium", "high", "xhigh", "max")      # what a model without published levels is offered
 # A service decides which levels a model takes, so they are kept per service: by the host of its API address, or by
@@ -94,7 +94,7 @@ def effort_levels(options: Any) -> str | None:
             levels.update(v for v in option["values"] if v in LEVELS)
         elif isinstance(option, dict) and option.get("type") == "toggle":
             known = toggle = True
-    if not known:                                    # a token budget only: Freehand has no setting for it
+    if not known:                                    # a token budget only: Freed has no setting for it
         return None
     if toggle:
         levels.add("none")
@@ -159,7 +159,7 @@ def bundled_efforts() -> dict[str, dict[str, str]]:
 
 @lru_cache(maxsize=1)
 def bundled() -> dict[str, dict[str, Any]]:
-    # No refresh here: installing, building and using Freehand must not depend on the catalog service being up.
+    # No refresh here: installing, building and using Freed must not depend on the catalog service being up.
     try:
         data = json.loads(Path(__file__).with_name("model-metadata.json").read_text(encoding="utf-8"))
         models = data.get("models") if isinstance(data, dict) else None

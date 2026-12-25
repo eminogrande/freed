@@ -1,10 +1,10 @@
-"""MCP servers, reached from the command line: `freehand mcp tools <server>`, `freehand mcp call <server> <tool>`.
+"""MCP servers, reached from the command line: `freed mcp tools <server>`, `freed mcp call <server> <tool>`.
 
-Freehand gives the model one tool, bash, and that does not change here. A session whose person has set up MCP
+Freed gives the model one tool, bash, and that does not change here. A session whose person has set up MCP
 servers is told their names and these two commands in its first message; the model lists a server's tools when it
 wants them and calls one like any other command. No tool schema is in the context until the model asks for it.
 
-Servers are named under "mcp_servers" in ~/.freehand/config.json:
+Servers are named under "mcp_servers" in ~/.freed/config.json:
 
     {"mcp_servers": {"files": {"command": "npx", "args": ["-y", "some-mcp-server"], "env": {"TOKEN": "${MY_TOKEN}"}},
                      "docs":  {"url": "https://example.com/mcp", "headers": {"Authorization": "Bearer ${DOCS_TOKEN}"}}}}
@@ -36,8 +36,8 @@ from collections import deque
 from pathlib import Path
 from typing import Any
 
-from freehand import __version__
-from freehand.runtime import auth, osutil, pylaunch
+from freed import __version__
+from freed.runtime import auth, osutil, pylaunch
 
 PROTOCOL = "2025-06-18"
 TIMEOUT_S = 120.0
@@ -170,7 +170,7 @@ class Http:
 
     def send(self, message: dict[str, Any]) -> None:
         headers = {"Content-Type": "application/json", "Accept": "application/json, text/event-stream",
-                   "User-Agent": f"freehand/{__version__}", **self.headers}
+                   "User-Agent": f"freed/{__version__}", **self.headers}
         if self.session:
             headers["Mcp-Session-Id"] = self.session
         if self.version:
@@ -237,7 +237,7 @@ class Client:
     def __enter__(self) -> "Client":
         try:
             hello = self.request("initialize", {"protocolVersion": PROTOCOL, "capabilities": {},
-                                                "clientInfo": {"name": "freehand", "version": __version__}})
+                                                "clientInfo": {"name": "freed", "version": __version__}})
             if isinstance(self.transport, Http):
                 self.transport.version = str(hello.get("protocolVersion") or PROTOCOL)
             self.transport.send({"jsonrpc": "2.0", "method": "notifications/initialized"})
@@ -457,9 +457,9 @@ class PersistentClient:
                 return
             except (OSError, McpError, ValueError):
                 _unlink_socket(self.sock, sock_id)
-        # A frozen CLI has no -m: it takes Freehand's arguments.
+        # A frozen CLI has no -m: it takes Freed's arguments.
         command = ([sys.executable, "mcp", "_daemon", self.name] if getattr(sys, "frozen", False)
-                   else pylaunch.module_command("freehand", "mcp", "_daemon", self.name))
+                   else pylaunch.module_command("freed", "mcp", "_daemon", self.name))
         osutil.popen_detached(command, env=pylaunch.child_env(),
                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         deadline = time.time() + min(15.0, self.timeout)
@@ -511,7 +511,7 @@ def result_text(result: dict[str, Any], save_dir: Path | None = None) -> str:
             subtype = mime.split("/", 1)[1] if "/" in mime else mime
             raw_ext = subtype.split("+", 1)[0].split(";", 1)[0].strip().lower()
             ext = raw_ext if _SAFE_EXT.fullmatch(raw_ext) else "bin"
-            folder = save_dir or Path(tempfile.mkdtemp(prefix="freehand-mcp-"))
+            folder = save_dir or Path(tempfile.mkdtemp(prefix="freed-mcp-"))
             path = folder / f"{kind}-{len(out) + 1}.{ext}"
             try:
                 path.write_bytes(base64.b64decode(part["data"]))

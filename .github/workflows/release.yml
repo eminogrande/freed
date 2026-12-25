@@ -1,7 +1,8 @@
 name: Release
 
-# Push a tag vX.Y.Z matching freehand.__version__ to publish freehand-ai to PyPI through trusted publishing
-# (PyPI publisher: this repository, workflow release.yml, environment pypi).
+# Push a tag vX.Y.Z matching freed.__version__ to publish freed-ai to PyPI through trusted publishing
+# (PyPI publisher: this repository, workflow release.yml, environment pypi). Not configured for this fork yet:
+# until the trusted publisher and the pypi environment exist, a tag builds and tests but publishes nothing.
 on:
   push:
     tags: ["v*"]
@@ -25,7 +26,7 @@ jobs:
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
       - name: Tag matches the package version
         run: |
-          version=$(uv run --locked --no-dev python -c "from freehand import __version__; print(__version__)")
+          version=$(uv run --locked --no-dev python -c "from freed import __version__; print(__version__)")
           test "v$version" = "$GITHUB_REF_NAME" || {
             echo "tag $GITHUB_REF_NAME does not match version $version"; exit 1;
           }

@@ -8,9 +8,9 @@ import json
 import pytest
 
 from fakes import GIF, JPEG, PNG, WEBP, FakeRouter, make_session, say, transcript
-from freehand import session
-from freehand.runtime import providers
-from freehand.runtime.agent import Agent
+from freed import session
+from freed.runtime import providers
+from freed.runtime.agent import Agent
 
 
 def picture(url):
@@ -79,7 +79,7 @@ def test_missing_or_invalid_image_does_not_remove_valid_neighbors(tmp_path):
 
 
 def test_a_fork_replays_the_same_snapshot(tmp_path):
-    from freehand.runtime import imagefiles
+    from freed.runtime import imagefiles
 
     d = session.create(tmp_path, interactive=True)
     path = tmp_path / "plot.png"
@@ -98,7 +98,7 @@ def test_a_fork_replays_the_same_snapshot(tmp_path):
     assert "base64" not in (branch / "transcript.json").read_text()
 
 
-@pytest.mark.parametrize("bad", ["file://other-host/shot.png", "file:///etc/shot.png", "freehand-image:invalid"])
+@pytest.mark.parametrize("bad", ["file://other-host/shot.png", "file:///etc/shot.png", "freed-image:invalid"])
 def test_only_explicit_local_user_attachments_are_read(tmp_path, bad):
     srv = FakeRouter([[say("ok")]])
     try:
@@ -145,7 +145,7 @@ def test_legacy_history_resolves_localhost_uri_before_first_request(tmp_path):
         Agent(h).save_meta()
         assert Agent(h).run() == 0
         assert sent_images(srv.requests[0])[0]["url"].endswith(base64.b64encode(PNG).decode())
-        assert "freehand-image:" in json.dumps(transcript(h))
+        assert "freed-image:" in json.dumps(transcript(h))
     finally:
         srv.close()
 
@@ -184,7 +184,7 @@ def test_old_snapshot_of_an_incomplete_png_is_skipped_on_resume(tmp_path):
         digest = hashlib.sha256(damaged).hexdigest()
         (h / "image-blobs").mkdir()
         (h / "image-blobs" / digest).write_bytes(damaged)
-        add(h, picture("freehand-image:" + digest))
+        add(h, picture("freed-image:" + digest))
         Agent(h).save_meta()
         assert Agent(h).run() == 0
         agent = Agent(h)

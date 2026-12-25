@@ -15,7 +15,7 @@ import urllib.parse
 import urllib.request
 from typing import Any, Callable
 
-from freehand.runtime.tcp import connect_tcp
+from freed.runtime.tcp import connect_tcp
 
 GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 

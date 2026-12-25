@@ -14,8 +14,8 @@ import time
 
 import pytest
 
-from freehand import cli, connections, session
-from freehand.runtime import auth
+from freed import cli, connections, session
+from freed.runtime import auth
 PRIVATE = "fixture-private-response"
 
 
@@ -67,7 +67,7 @@ def configure(service, provider="openai-chat"):
 
 def command():
     env = dict(os.environ, PYTHONPATH=str(Path(__file__).resolve().parents[1] / "src"))
-    return subprocess.run([sys.executable, "-m", "freehand", "models"],
+    return subprocess.run([sys.executable, "-m", "freed", "models"],
                           capture_output=True, text=True, env=env, timeout=12)
 
 

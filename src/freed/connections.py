@@ -10,9 +10,9 @@ from typing import Any
 import uuid
 import urllib.error
 
-from freehand import session
-from freehand.runtime import auth, providers
-from freehand.workbench import WorkbenchError, endpoint, require, validate_advanced
+from freed import session
+from freed.runtime import auth, providers
+from freed.workbench import WorkbenchError, endpoint, require, validate_advanced
 
 
 def config_of(settings: dict) -> dict:
@@ -205,7 +205,7 @@ def mutate(request: dict) -> dict:
             cid = cid or uuid.uuid4().hex[:12]
             # Avoid sharing the router key with custom endpoints.
             if not config.get("api_key_env") and not config.get("gateway") and cid != "current":
-                config["api_key_env"] = f"FREEHAND_CONNECTION_{cid.upper()}_API_KEY"
+                config["api_key_env"] = f"FREED_CONNECTION_{cid.upper()}_API_KEY"
             previous = profiles.get(cid)
             check_required = (previous is None or identity(previous["config"]) != identity(config)
                               or bool(key) or request.get("remove_key", False))
@@ -285,7 +285,7 @@ def picker_config(cid: str | None, cwd: Path) -> dict:
 
 
 def models(request: dict, cwd: Path) -> dict:
-    from freehand import ui
+    from freed import ui
     cfg = picker_config(request.get("id"), cwd)
     try:
         names = ui.list_models(cfg)
@@ -298,7 +298,7 @@ def models(request: dict, cwd: Path) -> dict:
 
 
 class DiscoveryGuidance(LookupError):
-    """Freehand's own model-discovery advice, rather than an untrusted service error."""
+    """Freed's own model-discovery advice, rather than an untrusted service error."""
 
 
 def discovery_error(exc: Exception) -> tuple[str, str]:

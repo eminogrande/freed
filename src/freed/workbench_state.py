@@ -7,7 +7,7 @@ import sqlite3
 from pathlib import Path
 from typing import Any, Iterator
 
-from freehand.runtime import auth
+from freed.runtime import auth
 
 KEYS = {"folded", "next", "theme", "sidebar", "drawer", "codeWrap", "wide", "noside"}
 LIMIT = 48_000_000
@@ -51,7 +51,7 @@ def patch(changes: dict[str, Any], client: str = "", seq: int = 0) -> dict[str, 
             db.execute("INSERT OR REPLACE INTO revisions VALUES (?, ?, ?)", (key, client, seq))
             return True
         for key, value in changes.items():
-            if not isinstance(key, str) or len(key) > 200 or not (key.startswith("freehand.") or key in KEYS):
+            if not isinstance(key, str) or len(key) > 200 or not (key.startswith("freed.") or key in KEYS):
                 raise ValueError("Unknown UI state key.")
             if isinstance(value, dict):
                 # Patch individual drafts, not the whole dictionary: two tabs can save different sessions safely.

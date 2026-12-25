@@ -1,6 +1,6 @@
 """Sessions on disk, user settings, and the context the first message carries (environment, AGENTS.md).
 
-A session is a runtime directory under $FREEHAND_HOME/sessions/<id>/ with the runtime's usual layout (prompt.md,
+A session is a runtime directory under $FREED_HOME/sessions/<id>/ with the runtime's usual layout (prompt.md,
 config.json, transcript.json, log/, .state/) plus session.json (cwd, created, mode).
 """
 from __future__ import annotations
@@ -16,9 +16,9 @@ import uuid
 from pathlib import Path
 from typing import Any, Iterator
 
-from freehand import modelmetadata, safepath
-from freehand.runtime import auth, imagefiles, osutil, providers
-from freehand.runtime.agent import DEFAULT_CONFIG, base_model
+from freed import modelmetadata, safepath
+from freed.runtime import auth, imagefiles, osutil, providers
+from freed.runtime.agent import DEFAULT_CONFIG, base_model
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
 DEFAULT_MODEL = DEFAULT_CONFIG["model"]
@@ -95,7 +95,7 @@ def read_settings() -> dict[str, Any]:
     if not isinstance(data, dict):
         raise SettingsError(f"{path} must hold a JSON object ({{...}}), not {type(data).__name__}. Fix it, or move "
                             "the file away to start from the defaults.")
-    from freehand.runtime.compaction import validate
+    from freed.runtime.compaction import validate
     try:
         validate(data.get("compaction"))
     except ValueError as exc:
@@ -217,7 +217,7 @@ def save_session_setting(config: dict[str, Any], key: str, value: Any) -> None:
         if config.get("gateway") != data.get("gateway"):
             return
         if not config.get("gateway"):
-            from freehand.connections import identity
+            from freed.connections import identity
             if identity(config) != identity(data):
                 return
         data[key] = value
@@ -238,7 +238,7 @@ def service_of(provider: str, api_base: str) -> str | None:
 def set_default_provider(name: str, extra: dict[str, Any] | None = None) -> list[str]:
     """Make *name* the provider of new sessions (with optional preset keys like api_base / api_key_env / model).
     Prior connections are retained as profiles; removed active keys are returned for the CLI notice."""
-    from freehand import connections
+    from freed import connections
     with _settings_lock():
         data = read_settings()
         updated, dropped = connections.switch_provider(data, name, extra or {})
@@ -251,7 +251,7 @@ def credentials_problem(cfg: dict[str, Any]) -> str | None:
     if cfg.get("auth") == "none" or str(cfg.get("api_base") or prov.api_base).rstrip("/") != prov.api_base:
         return None
     env = providers.key_env(cfg, prov)
-    return None if providers.api_key(env) else f"No router API key. Run `freehand login` or set {env}."
+    return None if providers.api_key(env) else f"No router API key. Run `freed login` or set {env}."
 
 
 def models_cache() -> dict[str, Any]:
@@ -264,7 +264,7 @@ def models_cache() -> dict[str, Any]:
 
 def refresh_models(token: str, api_base: str, provider: str = providers.CHAT,
                    timeout: float = 60) -> list[dict[str, Any]]:
-    """Fetch the model list with its metadata (context windows) and cache it in $FREEHAND_HOME/models.json."""
+    """Fetch the model list with its metadata (context windows) and cache it in $FREED_HOME/models.json."""
     providers.get(provider)
     data = auth.get_json(f"{api_base.rstrip('/')}/models", token, timeout=timeout)
     models = data.get("models") or [
@@ -532,7 +532,7 @@ def fork(d: Path, items: list[dict[str, Any]] | None = None, messages: list[dict
     """
     import shutil
 
-    from freehand.runtime.agent import Agent
+    from freed.runtime.agent import Agent
     if items is None:
         items = _transcript_items(d)
     src = info(d)
@@ -587,7 +587,7 @@ def _file_lock(d: Path, name: str, *, shared: bool = False) -> Iterator[None]:
         except BlockingIOError:
             if name == "checkpoint.lock":
                 raise RuntimeError("A file checkpoint or deletion is in progress. Try again shortly.") from None
-            raise RuntimeError("the model is working in that session in another Freehand; stop it there "
+            raise RuntimeError("the model is working in that session in another Freed; stop it there "
                                "first") from None
         yield
 
@@ -610,7 +610,7 @@ def session_lock_path(d: Path) -> Path:
 
 
 def trash(d: Path) -> Path:
-    """Take a session out of every list by moving it to trash/ under Freehand's home:
+    """Take a session out of every list by moving it to trash/ under Freed's home:
     not deleted, so a mistake can be undone by moving it back. Refused while a turn runs in it elsewhere."""
     with locked(d):
         return _move_to_trash(d)
@@ -650,8 +650,8 @@ def auto_title(d: Path) -> str | None:
     The model of the session never sees this call, and its tokens are not in the session's cost."""
     import tempfile
 
-    from freehand import export
-    from freehand.runtime.agent import Agent
+    from freed import export
+    from freed.runtime.agent import Agent
     if json.loads(osutil.read_text((d / "session.json"))).get("title"):
         return None
     entries = list(export.timeline(d))
@@ -660,7 +660,7 @@ def auto_title(d: Path) -> str | None:
     if not asked:
         return None
     cfg = json.loads(osutil.read_text((d / "config.json")))
-    with tempfile.TemporaryDirectory(prefix="freehand-title-") as td:
+    with tempfile.TemporaryDirectory(prefix="freed-title-") as td:
         h = Path(td) / "title"
         h.mkdir()
         cfg.update({"workdir": td, "reasoning_effort": "low", "max_turns": 1, "status_line": False,
@@ -702,11 +702,11 @@ def export_markdown(d: Path, max_output_lines: int = 60) -> str:
     except (FileNotFoundError, ValueError):
         pass
     out = [f"# {s.get('title') or d.name}", "",
-           f"Freehand session `{d.name}` · {s.get('cwd')} · {cfg.get('provider', 'openai-chat')} "
+           f"Freed session `{d.name}` · {s.get('cwd')} · {cfg.get('provider', 'openai-chat')} "
            f"{cfg.get('model')} · started {s.get('created')}", ""]
     fence = "````"
     open_console = False
-    from freehand import export
+    from freed import export
     known = export._known_calls(d)
     try:
         lines = (d / "log" / "journal.jsonl").read_text(encoding="utf-8").splitlines()
@@ -754,11 +754,11 @@ def export_markdown(d: Path, max_output_lines: int = 60) -> str:
             out += [*body, f"[{status}, {ev.get('duration_s')}s]", fence, ""]
             open_console = False
         elif kind == "transcript_edit" and ev.get("viewed"):
-            from freehand.ui import viewed_note
+            from freed.ui import viewed_note
             out += [f"> ◉ The model viewed {viewed_note(ev['viewed'])}", ""]
         elif kind == "transcript_edit":
             who = "You edited" if ev.get("when") == "between turns" else "The model edited"
-            from freehand.ui import edit_note
+            from freed.ui import edit_note
             note = edit_note({**ev, "before": ev.get("items_before"), "after": ev.get("items_after")})
             out += [f"> ↺ {who} the context: {note}", ""]
         elif kind == "interrupt":
@@ -785,7 +785,7 @@ def for_cwd(cwd: Path, interactive_only: bool = True) -> list[dict[str, Any]]:
 
 
 # ---- context for the first message ------------------------------------------------------------------------------- #
-# Git run by Freehand itself in a folder nobody has looked at yet: a repository's own .git/config can name a command
+# Git run by Freed itself in a folder nobody has looked at yet: a repository's own .git/config can name a command
 # (core.fsmonitor) that `git ls-files` or `git status` would run, so opening a folder would run code from it.
 GIT = ("git", "-c", "core.fsmonitor=false")
 
@@ -857,7 +857,7 @@ def environment(cwd: Path) -> str:
 
 
 def user_file() -> Path | None:
-    """The person's own instructions for every session: AGENTS.md in $FREEHAND_HOME."""
+    """The person's own instructions for every session: AGENTS.md in $FREED_HOME."""
     f = auth.home() / "AGENTS.md"
     return f if f.is_file() else None
 
@@ -890,7 +890,7 @@ def skill_dirs(cwd: Path, project: bool = True) -> list[Path]:
     if project:
         cwd = cwd.resolve()
         for base in dict.fromkeys([git_root(cwd) or cwd, cwd]):
-            dirs += [base / ".agents" / "skills", base / ".freehand" / "skills"]
+            dirs += [base / ".agents" / "skills", base / ".freed" / "skills"]
     return dirs
 
 
@@ -935,7 +935,7 @@ def context_block(cwd: Path, max_chars: int = 40000, project: bool = True,
         rows = "\n".join(f"- {s['name']}: {s['description']} ({s['path']})" for s in listed)
         parts.append("<skills>\nInstructions the person keeps for particular kinds of task, one file each. Read a "
                      f"file when your task matches its description.\n{rows}\n</skills>")
-    from freehand import mcp
+    from freed import mcp
     names = list(mcp.servers(load_settings())) if mcp_names is None else mcp_names
     if names:
         parts.append(mcp.note(names, own_command() + " mcp"))
@@ -943,15 +943,12 @@ def context_block(cwd: Path, max_chars: int = 40000, project: bool = True,
 
 
 def own_command() -> str:
-    """How a command the model runs reaches this Freehand: `freehand` when that name on PATH is this installation,
-    else this interpreter (a source checkout, or a PATH without the installation's directory), or the executable
-    itself when frozen, which takes no `-m`."""
+    """How a command the model runs reaches this Freed. The interpreter form is used whenever it is available:
+    a bare command name may shadow the installation (a PATH without the installation's directory, a wrapper that
+    points somewhere else, the model's own action), and the model gets its output either way. The executable
+    itself is used when frozen: it takes no `-m`."""
     import shlex
-    import shutil
     import sys
-    found = shutil.which("freehand")
-    if found and Path(found).resolve().parent == Path(sys.executable).parent:
-        return "freehand"
     if getattr(sys, "frozen", False):
         return shlex.quote(sys.executable)
-    return f"{shlex.quote(sys.executable)} -m freehand"
+    return f"{shlex.quote(sys.executable)} -m freed"

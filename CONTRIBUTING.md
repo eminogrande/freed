@@ -17,13 +17,13 @@ For more information see the [Code of Conduct FAQ](https://opensource.microsoft.
 Open an issue first for anything larger than a small fix, and say what you intend to change. It saves you from
 writing something that will not be merged.
 
-Freehand has one design rule: **minimal for the model, complete for the human.**
+Freed has one design rule: **minimal for the model, complete for the human.**
 
 - Changes that serve the person at the keyboard (display, sessions, undo, export, providers, installation) are
   welcome.
 - Changes that decide something for the model are out of scope: plan mode, todo tools, built-in sub-agents, automatic
   compaction, per-command approval prompts, fixed poll intervals.
-- Changes to what the model sees (the system prompt in `src/freehand/prompt.md`, the tool descriptions, the status
+- Changes to what the model sees (the system prompt in `src/freed/prompt.md`, the tool descriptions, the status
   line, harness notes) change benchmark behaviour. Such a pull request needs benchmark evidence that it helps.
 
 ## Pull requests
@@ -41,7 +41,7 @@ Both checks must pass before merging code changes. In addition:
 
 - Add or update a test for any change in behaviour. Tests run offline against the scripted fake model APIs in
   `tests/`.
-- `src/freehand/runtime/` uses only the standard library and must import on Python 3.9.
+- `src/freed/runtime/` uses only the standard library and must import on Python 3.9.
 - Do not edit [CHANGELOG.md](CHANGELOG.md) in ordinary pull requests; maintainers update it at release time.
 - Keep a pull request to one change, and keep open pull requests to 2-3 at a time so reviews stay thorough.
 - For visual or interactive changes (CLI/TUI, HTML export), attach a before/after screenshot,
@@ -54,12 +54,12 @@ loads [AGENTS.md](AGENTS.md), and disclose AI assistance in the pull request tem
 ## Layout
 
 ```
-src/freehand/runtime/    stdlib-only agent loop (agent.py, providers.py, auth.py, run.sh); also runs in task containers
-src/freehand/cli.py      command line; ui.py what a headless run prints;
+src/freed/runtime/    stdlib-only agent loop (agent.py, providers.py, auth.py, run.sh); also runs in task containers
+src/freed/cli.py      command line; ui.py what a headless run prints;
                          session.py sessions and first-message context; export.py the HTML export
-src/freehand/control.py  a session driven by a program; `freehand acp` drives one over stdio
-src/freehand/mcp.py      MCP client behind `freehand mcp`
-src/freehand/prompt.md   system prompt ({transcript_path} and {image_part} are filled in at startup)
+src/freed/control.py  a session driven by a program; `freed acp` drives one over stdio
+src/freed/mcp.py      MCP client behind `freed mcp`
+src/freed/prompt.md   system prompt ({transcript_path} and {image_part} are filled in at startup)
 tests/                   offline tests against scripted fake model APIs
 ```
 
@@ -68,8 +68,8 @@ containers.
 
 ## Reporting bugs
 
-Use the bug template. Include the Freehand version (`freehand --version`), the operating system, the provider and
-model, and the steps to reproduce. `freehand sessions export <id>` produces a web page of a session; check it for
+Use the bug template. Include the Freed version (`freed --version`), the operating system, the provider and
+model, and the steps to reproduce. `freed sessions export <id>` produces a web page of a session; check it for
 secrets before you attach it.
 
 Security problems are not reported in issues: see [SECURITY.md](SECURITY.md).

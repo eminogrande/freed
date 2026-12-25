@@ -14,9 +14,9 @@ import time
 from pathlib import Path
 from typing import Any, Iterable, Iterator
 
-from freehand import __version__, session
-from freehand.runtime import osutil
-from freehand.runtime.agent import image_mime
+from freed import __version__, session
+from freed.runtime import osutil
+from freed.runtime.agent import image_mime
 
 MAX_OUTPUT_LINES = 400
 
@@ -62,7 +62,7 @@ def _args(raw: str, known: dict[str, Any] | None = None) -> dict[str, Any]:
 
 
 def user_text(text: str) -> str:
-    """A message as the person wrote it: without the project context Freehand put before the first one (only there;
+    """A message as the person wrote it: without the project context Freed put before the first one (only there;
     a "</context>" inside a pasted text stays)."""
     if text.startswith("<context>"):
         text = text.split("</context>", 1)[1] if "</context>" in text else ""
@@ -379,14 +379,14 @@ def export_html(d: Path) -> str:
             cut = '<p class="note">… the rest of this reply was not kept in the log</p>' if e.get("partial") else ""
             out.append(f'<div class="entry done reply">{_md(e["summary"])}{cut}</div>')
         elif k == "edit" and e.get("viewed"):
-            from freehand.ui import viewed_note
+            from freed.ui import viewed_note
             out.append('<div class="entry">' + _tool("", "View", viewed_note(e["viewed"]), "", "") + "</div>")
         elif k == "edit":
             who = "You edited the context" if e["you"] else "The model edited its context"
-            from freehand.ui import edit_note
+            from freed.ui import edit_note
             out.append(f'<div class="note">✂ {who}: {html.escape(edit_note(e))}</div>')
         elif k in ("compaction", "compaction_failed"):
-            from freehand.ui import compaction_note
+            from freed.ui import compaction_note
             out.append(f'<div class="note">{html.escape(compaction_note(e))}</div>')
         elif k == "interrupt":
             out.append('<div class="note">Interrupted</div>')
@@ -409,7 +409,7 @@ def export_html(d: Path) -> str:
                                               for k, v in stats) + "</div>")
     return ("<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-            f"<title>{html.escape(title)} · Freehand</title><style>{CSS}</style></head><body><main>{head}"
+            f"<title>{html.escape(title)} · Freed</title><style>{CSS}</style></head><body><main>{head}"
             + "\n".join(out)
-            + f"<footer>Exported from Freehand {__version__} on {time.strftime('%Y-%m-%d %H:%M')} · session "
+            + f"<footer>Exported from Freed {__version__} on {time.strftime('%Y-%m-%d %H:%M')} · session "
               f"{html.escape(d.name)}</footer></main></body></html>\n")

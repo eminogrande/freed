@@ -12,8 +12,8 @@ import pytest
 
 from fake_providers import FakeChat, _Server
 from fakes import make_session, meta, send_json
-from freehand import __version__
-from freehand.runtime import agent as runtime, auth, providers
+from freed import __version__
+from freed.runtime import agent as runtime, auth, providers
 
 
 @pytest.mark.parametrize("stream", [False, True], ids=["json", "sse"])
@@ -39,7 +39,7 @@ def test_provider_http_user_agent_passes_gateway_check(tmp_path, monkeypatch, st
         h = make_session(tmp_path, srv.url + "/v1", provider="openai-chat", stream=stream)
         if standalone:
             result = subprocess.run([sys.executable, "-I", str(h / "src" / "agent.py")],
-                                    env={**os.environ, "FREEHAND_SESSION": str(h)},
+                                    env={**os.environ, "FREED_SESSION": str(h)},
                                     capture_output=True, text=True, timeout=20)
             assert result.returncode == 0, result.stderr
         else:
@@ -49,7 +49,7 @@ def test_provider_http_user_agent_passes_gateway_check(tmp_path, monkeypatch, st
     assert meta(h)["finish_summary"] == "ok"
     assert len(srv.headers) == 1
     headers = {k.lower(): v for k, v in srv.headers[0].items()}
-    assert headers["user-agent"] == f"freehand/{__version__}"
+    assert headers["user-agent"] == f"freed/{__version__}"
     assert headers["content-type"] == "application/json"
     assert srv.paths == ["/v1/chat/completions"]
 
@@ -64,7 +64,7 @@ def test_post_user_agent_preserves_explicit_headers_and_uses_running_version(tmp
 
     srv = _Server(respond)
     headers = {"Content-Type": "application/json", "X-Test-Header": "unchanged"}
-    expected = f"freehand/{runtime.VERSION}"
+    expected = f"freed/{runtime.VERSION}"
     if header_name:
         headers[header_name] = expected = "custom-client/1.0"
     original_headers = dict(headers)
@@ -95,7 +95,7 @@ def test_post_user_agent_does_not_hide_unrelated_forbidden_errors(tmp_path):
         srv.close()
     assert error.value.status == 403 and "permission denied" in error.value.body
     assert len(srv.requests) == 1
-    assert srv.headers[0]["user-agent"] == f"freehand/{__version__}"
+    assert srv.headers[0]["user-agent"] == f"freed/{__version__}"
 
 
 @pytest.mark.parametrize("effort", ["none", "low"])
@@ -104,7 +104,7 @@ def test_mistral_hosted_deepseek_passes_strict_schema_and_tool_round_trip(tmp_pa
         if "thinking" in body:
             return ("error", 422, {"detail": [{"type": "extra_forbidden", "loc": ["body", "thinking"]}]})
         assert body["reasoning_effort"] == effort
-        return {"tool_calls": [("bash", {"command": "echo freehand-check"})]}
+        return {"tool_calls": [("bash", {"command": "echo freed-check"})]}
 
     srv = FakeChat([strict_reply, {"content": "ok"}])
     post = providers._post
@@ -126,7 +126,7 @@ def test_mistral_hosted_deepseek_passes_strict_schema_and_tool_round_trip(tmp_pa
     messages = srv.requests[1]["messages"]
     tool = next(m for m in messages if m["role"] == "tool")
     call = next(m for m in messages if m.get("tool_calls"))["tool_calls"][0]
-    assert tool["tool_call_id"] == call["id"] and "freehand-check" in tool["content"]
+    assert tool["tool_call_id"] == call["id"] and "freed-check" in tool["content"]
 
 
 
@@ -164,7 +164,7 @@ def gateway():
 def test_model_list_requests_pass_the_gateway_check(gateway):
     url, seen = gateway
     assert auth.get_json(f"{url}/v1/models", "key") == {"data": [{"id": "m1"}]}
-    assert seen == [("GET", "/v1/models", f"freehand/{__version__}")]
+    assert seen == [("GET", "/v1/models", f"freed/{__version__}")]
 
 
 def test_standalone_auth_requests_pass_the_gateway_check(gateway):
@@ -175,5 +175,5 @@ def test_standalone_auth_requests_pass_the_gateway_check(gateway):
                             capture_output=True, text=True, timeout=20)
     assert result.returncode == 0, result.stderr
     # Copied into a container the runtime has no package around it to ask for the version.
-    assert [agent for _, _, agent in seen] == ["freehand"]
+    assert [agent for _, _, agent in seen] == ["freed"]
 

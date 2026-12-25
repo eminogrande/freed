@@ -8,7 +8,7 @@ from io import BytesIO
 
 import pytest
 
-from freehand import attachments
+from freed import attachments
 
 PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5E"
                        "rkJggg==")

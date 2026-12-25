@@ -6,7 +6,7 @@ import io
 from rich.console import Console
 
 from fakes import FakeRouter, call, say
-from freehand import session, ui
+from freed import session, ui
 
 CLEAR = "\x1b[2J"
 CLIPBOARD = "\x1b]52;c;cGFzdGVk\x1b\\"

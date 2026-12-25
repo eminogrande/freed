@@ -21,7 +21,7 @@ try:
 except (ImportError, ValueError):  # copied into a container, where the package around it is absent
     _version = ""
 # Some gateways refuse urllib's own "Python-urllib/3.x" (Cloudflare answers 403, error 1010).
-USER_AGENT = f"freehand/{_version}" if _version else "freehand"
+USER_AGENT = f"freed/{_version}" if _version else "freed"
 
 
 class AuthError(Exception):
@@ -29,18 +29,18 @@ class AuthError(Exception):
 
 
 class NeedLogin(AuthError):
-    """No usable credentials: the user has to run `freehand login`."""
+    """No usable credentials: the user has to run `freed login`."""
 
 
 _PRIVATE_HOMES: set[str] = set()
 
 
 def home() -> Path:
-    """$FREEHAND_HOME (default ~/.freehand).
+    """$FREED_HOME (default ~/.freed).
 
     The directory (0700) protects files written with the default umask. Tighten a home created or
     left wider by an older version the first time this process uses it."""
-    path = Path(os.environ.get("FREEHAND_HOME") or (Path.home() / ".freehand"))
+    path = Path(os.environ.get("FREED_HOME") or (Path.home() / ".freed"))
     key = str(path)
     if key not in _PRIVATE_HOMES:
         _PRIVATE_HOMES.add(key)

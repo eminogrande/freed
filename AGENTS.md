@@ -1,6 +1,6 @@
 # Rules for coding agents in this repository
 
-Freehand itself loads this file into the first message of a session started here. Other agents that read `AGENTS.md`
+Freed itself loads this file into the first message of a session started here. Other agents that read `AGENTS.md`
 do the same.
 
 ## Commands
@@ -16,24 +16,24 @@ uv run --no-sync python .github/scripts/ci.py parallel --shards 3 -- uv run --no
 While iterating locally, run `pyflakes` and only the directly affected test file(s); leave the full cross-OS suite
 to GitHub CI rather than running single-threaded `uv run pytest -q` after every edit.
 
-When changing `src/freehand/runtime/`, verify stdlib-only Python 3.9 imports:
+When changing `src/freed/runtime/`, verify stdlib-only Python 3.9 imports:
 
 ```bash
 uv run --no-project --python 3.9 python -I -c \
-  "import sys; sys.path.insert(0, 'src/freehand/runtime'); import agent, providers, auth, shellenv, calltrace"
+  "import sys; sys.path.insert(0, 'src/freed/runtime'); import agent, providers, auth, shellenv, calltrace"
 ```
 
 ## Layout
 
-- `src/freehand/runtime/`: the agent loop and providers. Standard library only, and it must import on Python 3.9,
+- `src/freed/runtime/`: the agent loop and providers. Standard library only, and it must import on Python 3.9,
   because it is copied into benchmark containers. Do not add a dependency or 3.10+ syntax here
   (`from __future__ import annotations` is what makes the type hints work).
-- `src/freehand/`: the command line and what a headless run prints (rich), Python 3.10+. There is no interactive
-  interface: `freehand` without a task says so and exits.
-- `src/freehand/control.py`: a session driven by a program instead of the terminal.
-- `src/freehand/mcp.py`: the MCP client behind `freehand mcp`. Servers are reached from bash; they are never turned
+- `src/freed/`: the command line and what a headless run prints (rich), Python 3.10+. There is no interactive
+  interface: `freed` without a task says so and exits.
+- `src/freed/control.py`: a session driven by a program instead of the terminal.
+- `src/freed/mcp.py`: the MCP client behind `freed mcp`. Servers are reached from bash; they are never turned
   into tools of the model.
-- `src/freehand/prompt.md`: the system prompt.
+- `src/freed/prompt.md`: the system prompt.
 - `tests/`: offline tests. `fakes.py` and `fake_providers.py` script the model APIs; `repl_driver.py` holds
   `wait_until`.
 
@@ -44,11 +44,11 @@ uv run --no-project --python 3.9 python -I -c \
 - Do not add a feature that decides something for the model: no plan mode, todo tool, sub-agent tool, automatic
   compaction or approval prompt.
 - A change in behaviour comes with a test. Never call a real model API from a test.
-- The version lives in two places that must match: `__version__` in `src/freehand/__init__.py` and `VERSION` in
-  `src/freehand/runtime/agent.py`.
+- The version lives in two places that must match: `__version__` in `src/freed/__init__.py` and `VERSION` in
+  `src/freed/runtime/agent.py`.
 - Do not edit `CHANGELOG.md` in ordinary pull requests; maintainers update it at release time to avoid merge conflicts.
 - Lines are at most 120 characters. Comments say why, not what.
-- Never write credentials, tokens or the contents of `~/.freehand/auth.json` to a log, transcript or test fixture.
+- Never write credentials, tokens or the contents of `~/.freed/auth.json` to a log, transcript or test fixture.
 - Do not commit temporary debugging or reproduction artifacts (such as local `reproductions/` scripts or screenshots).
 - After implementing a feature and verifying that its tests pass, commit your changes for that feature.
 - Commit only your own changes; leave unrelated or pre-existing changes untouched unless explicitly asked to

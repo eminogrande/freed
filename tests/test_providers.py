@@ -8,8 +8,8 @@ import pytest
 
 from fake_providers import FakeChat
 from fakes import load_runtime, make_session, meta, transcript
-from freehand import session
-from freehand.runtime import providers
+from freed import session
+from freed.runtime import providers
 
 
 def chat_session(tmp_path, url, **cfg):

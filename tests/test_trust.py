@@ -1,6 +1,6 @@
-"""Folder trust, and what Freehand promises without a sandbox: commands run with the person's own permissions, and a
+"""Folder trust, and what Freed promises without a sandbox: commands run with the person's own permissions, and a
 folder nobody has said they trust neither adds its AGENTS.md and skills to the context nor runs code of its own when
-Freehand looks at it."""
+Freed looks at it."""
 from __future__ import annotations
 
 import json
@@ -8,8 +8,8 @@ import json
 import pytest
 
 from fakes import FakeRouter, call, load_runtime, make_session, say, tool_outputs, transcript
-from freehand import cli, session
-from freehand.runtime import agent as runtime
+from freed import cli, session
+from freed.runtime import agent as runtime
 
 
 def outputs(h):

@@ -15,7 +15,7 @@ import uuid
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable, Iterator
 
-try:                                   # imported as freehand.runtime.providers
+try:                                   # imported as freed.runtime.providers
     from . import auth as _auth, imagefiles, osutil as _osutil
 except ImportError:                    # run as a script (container mode)
     import auth as _auth  # noqa: E402
@@ -794,7 +794,7 @@ def key_env(cfg: dict[str, Any], provider: Any) -> str | None:
 
 
 def api_key(env_name: str | None) -> str | None:
-    """The key named *env_name*: from the environment, else the one saved under that name with `freehand login
+    """The key named *env_name*: from the environment, else the one saved under that name with `freed login
     <provider>` (auth.json)."""
     if not env_name:
         return None

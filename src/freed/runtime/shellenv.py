@@ -1,6 +1,6 @@
 """The environment bash commands get (`shell_environment_policy`). Standard library only.
 
-Freehand does not sandbox commands, so this is not a security boundary; it keeps API keys and tokens out of commands
+Freed does not sandbox commands, so this is not a security boundary; it keeps API keys and tokens out of commands
 for people who ask for that, so the model does not see them in a command's output by accident.
 """
 from __future__ import annotations
@@ -9,7 +9,7 @@ import fnmatch
 from typing import Any
 
 CORE_ENV = {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "LOGNAME", "PATH", "SHELL", "TERM", "TMPDIR", "USER", "TZ",
-            "FREEHAND_HOME", "FREEHAND_SESSION"}
+            "FREED_HOME", "FREED_SESSION"}
 DEFAULT_ENV_EXCLUDES = ("*KEY*", "*SECRET*", "*TOKEN*")
 
 

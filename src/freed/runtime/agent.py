@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Freehand runtime: one ReAct loop; the model decides everything else, including what stays in its context.
+"""Freed runtime: one ReAct loop; the model decides everything else, including what stays in its context.
 
-A run lives in a session directory, $FREEHAND_SESSION (default /freehand). Only transcript edits are adopted at run
+A run lives in a session directory, $FREED_SESSION (default /freed). Only transcript edits are adopted at run
 time:
 
   prompt.md         system prompt; loaded once at startup
@@ -44,7 +44,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Iterator
 
-try:                                   # imported as freehand.runtime.agent
+try:                                   # imported as freed.runtime.agent
     from . import auth as _auth
     from . import providers as _providers
     from . import compaction as _compaction
@@ -69,7 +69,7 @@ iter_sse = _providers.iter_sse
 image_mime = _providers.image_mime
 
 VERSION = "0.1.6"
-H = Path(os.environ.get("FREEHAND_SESSION", "/freehand"))
+H = Path(os.environ.get("FREED_SESSION", "/freed"))
 RUNTIME_DIR = Path(__file__).resolve().parent
 RETRY_DELAY_S = 0.2
 CONNECTION_RETRY_DELAY_S = 5.0
@@ -157,7 +157,7 @@ PRICING: dict[str, dict[str, Any]] = {
 
 
 def cached_pricing(model: str) -> dict[str, Any] | None:
-    """Per-token pricing from models.json (populated by `freehand models --sync`), when not in PRICING."""
+    """Per-token pricing from models.json (populated by `freed models --sync`), when not in PRICING."""
     try:
         data = json.loads(_osutil.read_text((_auth.home() / "models.json")))
         models = data.get("models") if isinstance(data, dict) else None
@@ -638,12 +638,12 @@ class Cancelled(Exception):
 
 
 class SessionBusy(RuntimeError):
-    """Another Freehand process is currently running a turn in this session directory."""
+    """Another Freed process is currently running a turn in this session directory."""
 
 
 class Agent:
     # Session metadata can retain an older version after an upgrade.
-    user_agent = f"freehand/{VERSION}"
+    user_agent = f"freed/{VERSION}"
 
     def __init__(self, root: Path = H) -> None:
         self.h = root
@@ -691,7 +691,7 @@ class Agent:
         self.pre_bash_hook: Callable[[str], str | None] | None = None
         self.post_bash_hook: Callable[[str, int, float], Any] | None = None
         self.log_to_stderr = True
-        self.login_hint = "`freehand login`"          # how the person saves a key again where they are (ui: /login)
+        self.login_hint = "`freed login`"          # how the person saves a key again where they are (ui: /login)
         try:
             self.user = getpass.getuser()
         except Exception:  # noqa: BLE001
@@ -945,7 +945,7 @@ class Agent:
                      images_after=i1, viewed=viewed)
 
     def sync(self) -> bool:
-        """Between turns: take up what another Freehand process did with this session since this one last saved it
+        """Between turns: take up what another Freed process did with this session since this one last saved it
         (the terminal and the browser both open on it). That process saved its transcript and, with it, its hash in
         meta.json; a person's edit of transcript.json leaves meta.json as it was, and is taken up as an edit."""
         disk = read_json(self.state_dir / "meta.json", None)
@@ -1420,7 +1420,7 @@ class Agent:
         Path(cwd).mkdir(parents=True, exist_ok=True)
         outfile = self.out_path(k)
         env = _shellenv.filter_env(dict(os.environ), self.cfg.get("shell_environment_policy"))
-        env["FREEHAND_SESSION"] = str(self.h)
+        env["FREED_SESSION"] = str(self.h)
         if self.pre_bash_hook:
             blocked = self.pre_bash_hook(cmd)
             if blocked:
@@ -1486,7 +1486,7 @@ class Agent:
             try:
                 _osutil.lock(f, blocking=False)
             except BlockingIOError:
-                raise SessionBusy(f"session {self.h.name} is already running in another Freehand process") from None
+                raise SessionBusy(f"session {self.h.name} is already running in another Freed process") from None
             try:
                 yield
             finally:
@@ -1546,7 +1546,7 @@ class Agent:
 
     def add_user_context(self, text: str) -> None:
         """Interactive, between turns: something the person shares without asking for a turn (e.g. `!command`).
-        Raises SessionBusy while another Freehand process runs a turn of this session."""
+        Raises SessionBusy while another Freed process runs a turn of this session."""
         # Unlocked, this save could land inside another process's turn and replace what that turn had written.
         with self._session_lock():
             self.sync()

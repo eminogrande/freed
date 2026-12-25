@@ -1,10 +1,10 @@
 """Slash commands that are messages: the person's own (a Markdown file each), the skills by name, and two that come
-with Freehand (/init, /review). Typed as `/name more words`, they send their text to the model, with the words put
+with Freed (/init, /review). Typed as `/name more words`, they send their text to the model, with the words put
 in at `$ARGUMENTS` (or after it). They decide nothing for the model: they are what the person would type, kept.
 
 Where they are looked for, a later one replacing an earlier one of the same name:
-  ~/.freehand/commands/NAME.md                     the person's own
-  <repository>/.freehand/commands/NAME.md          the project's, in a folder the person trusts (as its skills)
+  ~/.freed/commands/NAME.md                     the person's own
+  <repository>/.freed/commands/NAME.md          the project's, in a folder the person trusts (as its skills)
 A file may open with `---` lines holding `description: ...`, shown in the `/` menu."""
 from __future__ import annotations
 
@@ -12,8 +12,8 @@ import re
 from pathlib import Path
 from typing import Any
 
-from freehand import session
-from freehand.runtime import auth
+from freed import session
+from freed.runtime import auth
 
 NAME = re.compile(r"[a-z0-9][a-z0-9_-]{0,39}")
 BUILTIN = {
@@ -34,13 +34,13 @@ def command_dirs(cwd: Path, project: bool = True) -> list[Path]:
     if project:
         cwd = cwd.resolve()
         for base in dict.fromkeys([session.git_root(cwd) or cwd, cwd]):
-            dirs.append(base / ".freehand" / "commands")
+            dirs.append(base / ".freed" / "commands")
     return dirs
 
 
 def available(cwd: Path, project: bool = True, taken: Any = ()) -> list[dict[str, str]]:
     """Each command: name (without the /), description, kind ("builtin", "file" or "skill") and, for a file or a
-    skill, its path. Names in *taken* (Freehand's own commands) are left out: those keep their meaning."""
+    skill, its path. Names in *taken* (Freed's own commands) are left out: those keep their meaning."""
     found: dict[str, dict[str, str]] = {}
     for name, (about, _) in BUILTIN.items():
         found[name] = {"name": name, "description": about, "kind": "builtin", "path": ""}

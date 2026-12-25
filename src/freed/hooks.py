@@ -1,16 +1,16 @@
-"""Human-side lifecycle hooks, configured only in ~/.freehand/config.json (never from a repository).
+"""Human-side lifecycle hooks, configured only in ~/.freed/config.json (never from a repository).
 
 Hooks let the person wire notifications, audit logs or policy checks without changing the model's tools or prompt:
 
     {"hooks": {
-        "pre_bash":  [{"command": "~/.freehand/hooks/check.sh", "timeout_s": 10}],
-        "post_bash": ["~/.freehand/hooks/log.sh"],
-        "post_turn": ["~/.freehand/hooks/notify.sh"]
+        "pre_bash":  [{"command": "~/.freed/hooks/check.sh", "timeout_s": 10}],
+        "post_bash": ["~/.freed/hooks/log.sh"],
+        "post_turn": ["~/.freed/hooks/notify.sh"]
     }}
 
 Each hook receives a JSON event object on stdin. A non-zero exit from `pre_bash` blocks the command and returns its
 stderr (or stdout) to the model as the refusal reason; other hooks are observational and never fail a turn.
-Freehand waits for the hook command itself; processes it starts in the background keep running after it exits.
+Freed waits for the hook command itself; processes it starts in the background keep running after it exits.
 """
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from freehand import session
+from freed import session
 
 EVENTS = ("on_session_start", "pre_bash", "post_bash", "post_turn")
 DEFAULT_TIMEOUT_S = 15.0
