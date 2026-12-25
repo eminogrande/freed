@@ -14,20 +14,20 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from freehand import __version__, safepath
-from freehand.runtime import agent as runtime
-from freehand.runtime import auth, osutil, providers
+from freed import __version__, safepath
+from freed.runtime import agent as runtime
+from freed.runtime import auth, osutil, providers
 
 PROMPT = Path(__file__).resolve().parent / "prompt.md"
-DIST = "freehand-ai"                 # the distribution name; the command and the package are called freehand
-SOURCE = "git+https://github.com/microsoft/FreeHand"
+DIST = "freed-ai"                 # the distribution name; the command and the package are called freed
+SOURCE = "git+https://github.com/eminogrande/freed"
 KEY_SERVICES = {"router": ("Router", providers.CHAT, providers.Chat.api_key_env)}
 UNTRUSTED_HEADLESS = ("This folder is not trusted, so its AGENTS.md and project skills are left out. To load them, "
-                      'record the folder as "trusted" under "projects" in ~/.freehand/config.json.')
-NO_INTERACTIVE = ("Freehand runs headless only: give the task with -p, as `freehand -p \"<task>\"` (with -c, the task "
+                      'record the folder as "trusted" under "projects" in ~/.freed/config.json.')
+NO_INTERACTIVE = ("Freed runs headless only: give the task with -p, as `freed -p \"<task>\"` (with -c, the task "
                   "is the next message of the latest session here).")
-CHECK_TASK = ("This is a connectivity check of the Freehand harness. Call the bash tool with command "
-              "'echo freehand-check && cat check_token.txt' right now, then reply with its output.")
+CHECK_TASK = ("This is a connectivity check of the Freed harness. Call the bash tool with command "
+              "'echo freed-check && cat check_token.txt' right now, then reply with its output.")
 
 
 def read_secret(prompt: str) -> str:
@@ -50,7 +50,7 @@ def save_key(label: str, provider: str | None, name: str, key: str, default: boo
     """Save an API key under *name* in auth.json (nowhere else) and, when it is the only credential there is or
     *default* is set, make its provider (and service preset) the one new sessions use. Returns what to tell the
     person, and whether another provider/service is still the default."""
-    from freehand import session
+    from freed import session
     store = auth.Store()
     others = any(providers.api_key(v[2]) for v in KEY_SERVICES.values())
     store.set_api_key(name, key)
@@ -82,7 +82,7 @@ def login_key(args: argparse.Namespace, label: str, provider: str | None, name: 
     said, other_default = save_key(label, provider, name, key, default=args.default, service=args.service)
     print("\n".join(said))
     if other_default:
-        print("Use `freehand login router --default` to select the router.")
+        print("Use `freed login router --default` to select the router.")
     return 0
 
 
@@ -98,10 +98,10 @@ def cmd_logout(args: argparse.Namespace) -> int:
 
 
 def cmd_status(args: argparse.Namespace) -> int:
-    """Every credential Freehand could use, without showing any of them."""
+    """Every credential Freed could use, without showing any of them."""
     import os
 
-    from freehand import session
+    from freed import session
     store = auth.Store()
     saved = store.api_keys()
     names = sorted({v[2] for v in KEY_SERVICES.values()} | set(saved))
@@ -119,7 +119,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 def cmd_models(args: argparse.Namespace) -> int:
     """The models of the provider new sessions use (or --provider), with whatever credential a session would."""
-    from freehand import connections, session
+    from freed import connections, session
     if getattr(args, "sync", False):
         try:
             count = session.sync_catalog(url=args.catalog_url or None)
@@ -147,7 +147,7 @@ def cmd_models(args: argparse.Namespace) -> int:
 def cmd_check(args: argparse.Namespace) -> int:
     """Live check of the router: model list, then a tiny agent run that streams, calls bash,
     carries reasoning and harness status messages across requests, and finishes."""
-    from freehand import session as sess
+    from freed import session as sess
     ok = True
 
     def report(passed: bool, text: str) -> None:
@@ -177,7 +177,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     except auth.NeedLogin as exc:
         print(exc, file=sys.stderr)
         return 1
-    print(f"Freehand {__version__} check: {prov_name} at {base}")
+    print(f"Freed {__version__} check: {prov_name} at {base}")
     slugs = []
     try:
         listed = sess.refresh_models(key or "", base, prov_name)
@@ -193,7 +193,7 @@ def cmd_check(args: argparse.Namespace) -> int:
 
     print(f"  model for the run: {model} (reasoning effort {args.effort})")
     events: Counter[str] = Counter()
-    with tempfile.TemporaryDirectory(prefix="freehand-check-") as td:
+    with tempfile.TemporaryDirectory(prefix="freed-check-") as td:
         sdir, work = Path(td) / "session", Path(td) / "work"
         sdir.mkdir()
         work.mkdir()
@@ -214,7 +214,7 @@ def cmd_check(args: argparse.Namespace) -> int:
     report(events["response.completed"] >= 1 and events["response.output_item.done"] >= 1,
            f"streaming: {events['response.completed']} completed responses, {sum(events.values())} events")
     outputs = [str(i.get("content") or "") for i in items if i.get("role") == "tool"]
-    report(any("freehand-check" in o for o in outputs), "function tool call (bash) accepted and executed")
+    report(any("freed-check" in o for o in outputs), "function tool call (bash) accepted and executed")
     report(done and meta["model_calls"] >= 2,
            f"multi-turn tool + status round trip accepted ({meta['model_calls']} model calls)")
     print(f"  tokens: input {meta['input_tokens']:,} (cached {meta['cached_tokens']:,}), output {meta['output_tokens']:,}")
@@ -228,7 +228,7 @@ def run_print(task: str, cwd: Path, overrides: dict[str, Any], as_json: bool = F
     task is the next message of an earlier session; `-` reads the task from standard input."""
     from rich.console import Console
 
-    from freehand import session, ui, usercommands
+    from freed import session, ui, usercommands
     if task.strip() == "-":
         task = sys.stdin.read()
     if not task.strip():
@@ -238,7 +238,7 @@ def run_print(task: str, cwd: Path, overrides: dict[str, Any], as_json: bool = F
     if resume:
         d = session.find(resume)
         if d is None:
-            print(f"No single session matches {resume!r} (see `freehand sessions --all`).", file=sys.stderr)
+            print(f"No single session matches {resume!r} (see `freed sessions --all`).", file=sys.stderr)
             return 2
     elif cont or resume is not None:
         found = session.for_cwd(cwd, interactive_only=False)
@@ -265,7 +265,7 @@ def run_print(task: str, cwd: Path, overrides: dict[str, Any], as_json: bool = F
         agent.load_config()
         problem = session.credentials_problem(agent.cfg)
         if problem:                                  # before any request: the service would only answer 401
-            from freehand.runtime import calltrace
+            from freed.runtime import calltrace
             shutil.rmtree(d, ignore_errors=True)
             shutil.rmtree(calltrace.trace_dir(d), ignore_errors=True)
             print(problem, file=sys.stderr)
@@ -279,7 +279,7 @@ def run_print(task: str, cwd: Path, overrides: dict[str, Any], as_json: bool = F
                                    + task + "\n", encoding="utf-8")
         rc, summary = ui.run_headless(d, console=console, json_out=json_out)
     if summary:
-        # the answer is what stdout is for: `x=$(freehand -p ...)` must not take an error for one
+        # the answer is what stdout is for: `x=$(freed -p ...)` must not take an error for one
         print(summary, file=sys.stdout if rc == 0 else sys.stderr)
     return rc
 
@@ -297,14 +297,14 @@ def parse(parser: argparse.ArgumentParser, argv: list[str]) -> argparse.Namespac
 
 
 def cmd_sessions(args: argparse.Namespace) -> int:
-    from freehand import session
+    from freed import session
     if args.action in ("rm", "export"):
         d = session.find(args.id) if args.id else None
         if d is None:
-            print(f"No single session matches {args.id!r} (see `freehand sessions`).", file=sys.stderr)
+            print(f"No single session matches {args.id!r} (see `freed sessions`).", file=sys.stderr)
             return 1
         if args.action == "export":
-            from freehand import export
+            from freed import export
             html = args.html or bool(args.output and args.output.lower().endswith((".html", ".htm")))
             text = export.export_html(d) if html else session.export_markdown(d)
             if args.output:
@@ -321,7 +321,7 @@ def cmd_sessions(args: argparse.Namespace) -> int:
             except EOFError:
                 print("No answer; nothing was deleted (use -y).", file=sys.stderr)
                 return 1
-        from freehand.runtime import calltrace
+        from freed.runtime import calltrace
         try:
             with session.locked(d):
                 safepath.remove(session.sessions_dir(), d)
@@ -350,20 +350,20 @@ def cmd_sessions(args: argparse.Namespace) -> int:
 def cmd_trace(args: argparse.Namespace) -> int:
     """What every model call of a session was sent and got back, from its log/trace (see runtime/calltrace.py)."""
     import json
-    from freehand import session
-    from freehand.runtime import calltrace
+    from freed import session
+    from freed.runtime import calltrace
     if args.id:
         d = session.find(args.id)
     else:
         here = session.for_cwd(Path.cwd(), interactive_only=False)
         d = Path(here[0]["path"]) if here else None
     if d is None:
-        print(f"No single session matches {args.id!r} (see `freehand sessions`)." if args.id
+        print(f"No single session matches {args.id!r} (see `freed sessions`)." if args.id
               else "No session here yet (pass a session ID).", file=sys.stderr)
         return 1
     r = calltrace.Reader(calltrace.trace_dir(d))
     if not r.requests:
-        print(f"{d.name} has no call trace: sessions record one from this version of Freehand on.", file=sys.stderr)
+        print(f"{d.name} has no call trace: sessions record one from this version of Freed on.", file=sys.stderr)
         return 1
     if args.request is not None:
         if args.request not in r.requests:
@@ -400,13 +400,13 @@ def cmd_trace(args: argparse.Namespace) -> int:
         what = (f"ok · {u.get('input_tokens', 0):,} in, {u.get('output_tokens', 0):,} out" if o.get("ok")
                 else f"failed: {o.get('status') or o.get('error_type') or 'no answer'}" if o else "no outcome (cut short)")
         print(f"{n:>4}  {rec['turn']:>4}  {rec['items']:>5}  {len(rec['add']):>4}  {what}")
-    print("freehand trace ID --request N prints a request exactly as sent; --verify checks them all.")
+    print("freed trace ID --request N prints a request exactly as sent; --verify checks them all.")
     return 0
 
 
 def cmd_skills(args: argparse.Namespace) -> int:
     """The skills a session started here would be told about, and where they are looked for."""
-    from freehand import session
+    from freed import session
     cwd = Path.cwd()
     trusted = session.trust(cwd) is True
     found = session.skills(cwd, project=trusted)
@@ -425,7 +425,7 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     """The person's MCP servers: list, add, remove; and what the model runs from bash: tools, call."""
     import re
 
-    from freehand import mcp, session
+    from freed import mcp, session
     settings = session.read_settings()
     raw = settings.get("mcp_servers") if isinstance(settings.get("mcp_servers"), dict) else {}
     known = mcp.servers(settings)
@@ -435,8 +435,8 @@ def cmd_mcp(args: argparse.Namespace) -> int:
             tag = " (persistent)" if spec.get("persistent") else ""
             print(f"{name}  {mcp.describe(spec)}{tag}")
         if not known:
-            print("No MCP servers. Add one with `freehand mcp add NAME -- COMMAND [ARGS...]` or "
-                  "`freehand mcp add NAME --url URL`.")
+            print("No MCP servers. Add one with `freed mcp add NAME -- COMMAND [ARGS...]` or "
+                  "`freed mcp add NAME --url URL`.")
         return 0
     if action == "add":
         pairs = {}
@@ -457,7 +457,7 @@ def cmd_mcp(args: argparse.Namespace) -> int:
                  **({"persistent": True} if getattr(args, "persistent", False) else {})})
         session.save_setting("mcp_servers", {**raw, args.server: spec})
         print(f"Added {args.server}: {mcp.describe(spec)}\nNew sessions are told about it; "
-              f"`freehand mcp tools {args.server}` checks that it answers.")
+              f"`freed mcp tools {args.server}` checks that it answers.")
         return 0
     if action == "remove":
         if args.server not in raw:
@@ -469,7 +469,7 @@ def cmd_mcp(args: argparse.Namespace) -> int:
     spec = known.get(args.server)
     if spec is None:
         print(f"No MCP server is called {args.server!r}" + (f"; there are: {', '.join(known)}." if known else
-              "; none is set up (`freehand mcp add`)."), file=sys.stderr)
+              "; none is set up (`freed mcp add`)."), file=sys.stderr)
         return 2
     if action == "_daemon":
         return mcp.serve_daemon(args.server, spec)
@@ -554,7 +554,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     import os as _os
     import stat
 
-    from freehand import session
+    from freed import session
     ok = True
 
     def row(passed: bool | None, label: str, detail: str) -> None:
@@ -564,7 +564,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
         mark = "✓" if passed is True else "!" if passed is None else "✗"
         print(f"  {mark} {label:<16} {detail}")
 
-    print(f"Freehand {__version__} doctor ({sys.platform}, Python {sys.version.split()[0]})")
+    print(f"Freed {__version__} doctor ({sys.platform}, Python {sys.version.split()[0]})")
     # 1. Git (needed for /undo snapshots and @file indexing)
     git_bin = shutil.which("git")
     if git_bin:
@@ -579,7 +579,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     cfg = session.new_config(Path.cwd(), interactive=True)
     prob = session.credentials_problem(cfg)
     row(prob is None, "credentials",
-        "configured" if prob is None else "not configured — `freehand login openai` or set an API key")
+        "configured" if prob is None else "not configured — `freed login openai` or set an API key")
     home = auth.home()
     for fname in ("auth.json",):
         fp = home / fname
@@ -592,18 +592,18 @@ def cmd_doctor(args: argparse.Namespace) -> int:
                if _os.environ.get(k)]
     row(True, "proxy", ", ".join(proxies) if proxies else "none")
     row(True, "tools", f"node={'yes' if shutil.which('node') else 'no'}")
-    # 5. Disk usage under ~/.freehand
+    # 5. Disk usage under ~/.freed
     sizes = {name: _dir_bytes(home / name) for name in ("sessions", "trace", "snapshots", "trash")}
     total = sum(sizes.values())
     parts = ", ".join(f"{k} {_fmt_bytes(v)}" for k, v in sizes.items() if v)
     detail = f"{_fmt_bytes(total)} ({parts})" if parts else "0 B (empty)"
-    row(None if total > 1_000_000_000 else True, "disk", detail + (" — run `freehand gc`" if total > 1e9 else ""))
+    row(None if total > 1_000_000_000 else True, "disk", detail + (" — run `freed gc`" if total > 1e9 else ""))
     return 0 if ok else 1
 
 
 def cmd_gc(args: argparse.Namespace) -> int:
-    """Reclaim disk space under ~/.freehand (old trash, orphan traces, stale snapshots, rotated logs, old outputs)."""
-    from freehand import session
+    """Reclaim disk space under ~/.freed (old trash, orphan traces, stale snapshots, rotated logs, old outputs)."""
+    from freed import session
     home = auth.home()
     cutoff = time.time() - max(0.0, float(args.days)) * 86400.0
     dry = bool(args.dry_run)
@@ -611,7 +611,7 @@ def cmd_gc(args: argparse.Namespace) -> int:
     actions: list[str] = []
 
     def remove(path: Path, label: str) -> None:
-        """Remove *path*, which must be inside Freehand's home through real folders only: a link on the way (a
+        """Remove *path*, which must be inside Freed's home through real folders only: a link on the way (a
         session's log/ pointing elsewhere, say) is never followed, and a link itself is removed, not its target."""
         nonlocal freed
         try:
@@ -677,7 +677,7 @@ def cmd_gc(args: argparse.Namespace) -> int:
     if snaps.is_dir() and not osutil.is_link(snaps):
         for repo in sorted(snaps.iterdir()):
             if osutil.is_link(repo) or not repo.is_dir():
-                continue                             # a snapshot repository is a real folder Freehand made
+                continue                             # a snapshot repository is a real folder Freed made
             wf = repo / "workdir"
             if wf.is_file() and not osutil.is_link(wf):
                 target = Path(wf.read_text(encoding="utf-8", errors="replace").strip())
@@ -697,9 +697,9 @@ def cmd_gc(args: argparse.Namespace) -> int:
 
 
 def cmd_stats(args: argparse.Namespace) -> int:
-    from freehand import stats
+    from freed import stats
     by = stats.collect(args.days)
-    print(f"Token use in the last {args.days:g} days (Freehand sessions)")
+    print(f"Token use in the last {args.days:g} days (Freed sessions)")
     for line in stats.report(by, args.by_model):
         print(line)
     if not by:
@@ -720,23 +720,23 @@ def update_command(prefix: Path, package_file: Path) -> list[str] | None:
 
 
 def cmd_update(args: argparse.Namespace) -> int:
-    import freehand
-    cmd = update_command(Path(sys.prefix), Path(freehand.__file__))
+    import freed
+    cmd = update_command(Path(sys.prefix), Path(freed.__file__))
     if cmd is None:
-        print(f"Freehand {__version__} runs from a source checkout at {Path(freehand.__file__).resolve().parents[2]}; "
+        print(f"Freed {__version__} runs from a source checkout at {Path(freed.__file__).resolve().parents[2]}; "
               "update it with git pull.")
         return 0
     if not shutil.which(cmd[0]) and not Path(cmd[0]).is_absolute():
-        print(f"Freehand was installed with {cmd[0]}, which is not on PATH. Run: {' '.join(cmd)}", file=sys.stderr)
+        print(f"Freed was installed with {cmd[0]}, which is not on PATH. Run: {' '.join(cmd)}", file=sys.stderr)
         return 1
-    print(f"Freehand {__version__}: {' '.join(cmd)}")
+    print(f"Freed {__version__}: {' '.join(cmd)}")
     return subprocess.call(cmd)
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="freehand", description="An agent harness that leaves the decisions to the model. "
-                                     "Runs headless: `freehand -p \"<task>\"`.")
-    parser.add_argument("--version", action="version", version=f"freehand {__version__}")
+    parser = argparse.ArgumentParser(prog="freed", description="An agent harness that leaves the decisions to the model. "
+                                     "Runs headless: `freed -p \"<task>\"`.")
+    parser.add_argument("--version", action="version", version=f"freed {__version__}")
     parser.add_argument("-p", "--print", dest="task", metavar="TASK", help="run TASK; activity goes to stderr, the "
                         "final summary to stdout. `-p -` reads TASK from standard input")
     parser.add_argument("--json", action="store_true", help="with -p: print one JSON event per line on stdout "
@@ -816,18 +816,18 @@ def main(argv: list[str] | None = None) -> int:
     c.add_argument("arguments", nargs="?", default="{}")
     for x in (t, c):
         x.add_argument("--timeout", type=float, default=120.0, help="seconds to wait for the server (default 120)")
-    p = sub.add_parser("stats", help="token use over a period in Freehand sessions")
+    p = sub.add_parser("stats", help="token use over a period in Freed sessions")
     p.add_argument("--days", type=float, default=7, help="period in days (default 7)")
     p.add_argument("--by-model", action="store_true", help="one row per model")
     p.set_defaults(func=cmd_stats)
     sub.add_parser("doctor", help="offline environment and security self-check (no API calls)").set_defaults(
         func=cmd_doctor)
-    p = sub.add_parser("gc", help="reclaim disk space under ~/.freehand (old trash, orphan traces, snapshots)")
+    p = sub.add_parser("gc", help="reclaim disk space under ~/.freed (old trash, orphan traces, snapshots)")
     p.add_argument("--days", type=float, default=30,
                    help="clean trash and outputs older than this many days (default 30)")
     p.add_argument("--dry-run", action="store_true", help="show what would be removed without deleting anything")
     p.set_defaults(func=cmd_gc)
-    sub.add_parser("update", help="upgrade Freehand with the tool that installed it (uv, pipx or pip)").set_defaults(
+    sub.add_parser("update", help="upgrade Freed with the tool that installed it (uv, pipx or pip)").set_defaults(
         func=cmd_update)
     p = sub.add_parser("check", help="live check of a provider or sign-in with a tiny agent run")
     p.add_argument("service", nargs="?", choices=[*KEY_SERVICES], help="router preset")
@@ -838,7 +838,7 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--effort", default="low", choices=["low", "medium", "high"], help="reasoning effort (default low)")
     p.set_defaults(func=cmd_check)
     args = parse(parser, sys.argv[1:] if argv is None else list(argv))
-    from freehand import session
+    from freed import session
     try:
         session.read_settings()
     except session.SettingsError as exc:             # going on would mean the defaults, and writing over the file

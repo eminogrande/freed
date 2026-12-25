@@ -5,7 +5,7 @@ import fcntl
 
 import pytest
 
-from freehand import terminals
+from freed import terminals
 
 
 @pytest.mark.parametrize("step", ["blocking", "size"])

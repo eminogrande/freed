@@ -1,32 +1,32 @@
-"""Release plumbing: one version everywhere, and `freehand update` picks the tool that installed Freehand."""
+"""Release plumbing: one version everywhere, and `freed update` picks the tool that installed Freed."""
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
-import freehand
-from freehand import cli
-from freehand.runtime import agent
+import freed
+from freed import cli
+from freed.runtime import agent
 
 
 def test_runtime_version_matches_the_package():
-    assert agent.VERSION == freehand.__version__
+    assert agent.VERSION == freed.__version__
 
 
 def test_update_uses_the_installer(tmp_path):
-    pkg = tmp_path / "lib" / "python3.12" / "site-packages" / "freehand" / "__init__.py"
+    pkg = tmp_path / "lib" / "python3.12" / "site-packages" / "freed" / "__init__.py"
     pkg.parent.mkdir(parents=True)
     pip = [sys.executable, "-m", "pip", "install", "--upgrade", "--force-reinstall"]
-    assert cli.update_command(tmp_path, pkg) == pip + ["git+https://github.com/microsoft/FreeHand"]
+    assert cli.update_command(tmp_path, pkg) == pip + ["git+https://github.com/eminogrande/freed"]
     (tmp_path / "pipx_metadata.json").write_text("{}")
-    assert cli.update_command(tmp_path, pkg) == ["pipx", "upgrade", "freehand-ai"]
+    assert cli.update_command(tmp_path, pkg) == ["pipx", "upgrade", "freed-ai"]
     (tmp_path / "uv-receipt.toml").write_text("")
-    assert cli.update_command(tmp_path, pkg) == ["uv", "tool", "upgrade", "freehand-ai"]
-    assert cli.update_command(tmp_path, Path(freehand.__file__)) is None     # this source checkout
+    assert cli.update_command(tmp_path, pkg) == ["uv", "tool", "upgrade", "freed-ai"]
+    assert cli.update_command(tmp_path, Path(freed.__file__)) is None     # this source checkout
 
 
-def test_install_sh_says_how_to_reach_freehand_when_its_directory_is_not_on_path(tmp_path):
-    # uv's installer puts its directory on PATH for new shells only; "next: freehand login" in this one would fail.
+def test_install_sh_says_how_to_reach_freed_when_its_directory_is_not_on_path(tmp_path):
+    # uv's installer puts its directory on PATH for new shells only; "next: freed login" in this one would fail.
     import os
     import subprocess
     fake = tmp_path / "fake-bin"
@@ -46,7 +46,7 @@ def test_install_sh_says_how_to_reach_freehand_when_its_directory_is_not_on_path
 
 
 def test_install_sh_builds_from_the_github_source_unless_told_otherwise(tmp_path):
-    # Freehand is not on PyPI yet, so the one-line install must not ask uv for a package it cannot find there.
+    # Freed is not on PyPI yet, so the one-line install must not ask uv for a package it cannot find there.
     import os
     import subprocess
     fake = tmp_path / "fake-bin"
@@ -56,11 +56,11 @@ def test_install_sh_builds_from_the_github_source_unless_told_otherwise(tmp_path
     uv.write_text(f'#!/bin/sh\necho "$@" >> "{log}"\n[ "$1 $2" = "tool dir" ] && echo "{tmp_path}"\nexit 0\n')
     uv.chmod(0o755)
     script = Path(__file__).resolve().parents[1] / "install.sh"
-    env = {k: v for k, v in os.environ.items() if k != "FREEHAND_INSTALL_SPEC"}
+    env = {k: v for k, v in os.environ.items() if k != "FREED_INSTALL_SPEC"}
     run = lambda **extra: subprocess.run(["/bin/sh", str(script)], capture_output=True, text=True, check=True,
                                          env={**env, "PATH": f"{fake}:/usr/bin:/bin", **extra})
     run()
-    assert "tool install --upgrade --python 3.12 git+https://github.com/microsoft/FreeHand" in log.read_text()
+    assert "tool install --upgrade --python 3.12 git+https://github.com/eminogrande/freed" in log.read_text()
     log.unlink()
-    run(FREEHAND_INSTALL_SPEC=str(tmp_path / "checkout"))
+    run(FREED_INSTALL_SPEC=str(tmp_path / "checkout"))
     assert f"tool install --upgrade --python 3.12 {tmp_path / 'checkout'}" in log.read_text()

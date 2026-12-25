@@ -16,7 +16,7 @@ from pathlib import Path
 # shutdown() waits for this poll; idle fake servers must not add half a second to each test.
 SERVER_POLL_INTERVAL = 0.02
 
-PKG = Path(__file__).resolve().parents[1] / "src" / "freehand"
+PKG = Path(__file__).resolve().parents[1] / "src" / "freed"
 RUNTIME = PKG / "runtime"
 PROMPT = PKG / "prompt.md"
 TEST_PRICING = {"input": 1e-5, "cached_input": 1e-6, "output": 5e-5}
@@ -44,10 +44,10 @@ def stand_in_editor(tmp_path: Path, body: str = "") -> str:
 
 
 def load_runtime(session: Path):
-    os.environ["FREEHAND_SESSION"] = str(session)
-    spec = importlib.util.spec_from_file_location("freehand_runtime_under_test", RUNTIME / "agent.py")
+    os.environ["FREED_SESSION"] = str(session)
+    spec = importlib.util.spec_from_file_location("freed_runtime_under_test", RUNTIME / "agent.py")
     mod = importlib.util.module_from_spec(spec)
-    sys.modules["freehand_runtime_under_test"] = mod
+    sys.modules["freed_runtime_under_test"] = mod
     spec.loader.exec_module(mod)
     return mod
 
@@ -195,7 +195,7 @@ def make_session(tmp_path: Path, url: str, **config) -> Path:
 
 
 def run_runner(h: Path, timeout=120) -> subprocess.CompletedProcess:
-    return subprocess.run(["bash", str(h / "src" / "run.sh")], env={**os.environ, "FREEHAND_SESSION": str(h)},
+    return subprocess.run(["bash", str(h / "src" / "run.sh")], env={**os.environ, "FREED_SESSION": str(h)},
                           capture_output=True, text=True, timeout=timeout)
 
 

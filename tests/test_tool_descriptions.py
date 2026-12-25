@@ -8,8 +8,8 @@ from rich.console import Console
 
 from fakes import FakeRouter, call, say, tool_names
 from test_progress_updates import agent, fake
-from freehand import ui
-from freehand.runtime.agent import tool_specs
+from freed import ui
+from freed.runtime.agent import tool_specs
 
 
 def test_interactive_protocol_requires_description_and_returns_fresh_specs():

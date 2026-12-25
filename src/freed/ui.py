@@ -1,4 +1,4 @@
-"""What a headless run (`freehand -p`) prints: the progress of the turn on stderr, and the final answer on stdout.
+"""What a headless run (`freed -p`) prints: the progress of the turn on stderr, and the final answer on stdout.
 
 The display is an observer on the runtime: it never changes what the model sees. What happened prints as items:
 your messages (`› …`), the model's replies (`● …`, rendered Markdown), each tool call as `● Bash(…)` with its
@@ -34,9 +34,9 @@ from rich.table import Table
 from rich.text import Text
 from rich.theme import Theme
 
-from freehand import __version__, connections, hooks, session, usercommands
-from freehand.runtime import auth, osutil, providers
-from freehand.runtime.agent import Agent
+from freed import __version__, connections, hooks, session, usercommands
+from freed.runtime import auth, osutil, providers
+from freed.runtime.agent import Agent
 
 EFFORTS = ("low", "medium", "high", "xhigh", "max")      # offered for a model whose levels are not known
 # the thread: a turn hangs off one vertical line; each step is a branch, the turn's receipt closes it
@@ -835,7 +835,7 @@ def warm_models(cfg: dict[str, Any]) -> None:
         finally:
             with _models_lock:
                 _models_warming.discard(key)
-    threading.Thread(target=fetch, name="freehand-models", daemon=True).start()
+    threading.Thread(target=fetch, name="freed-models", daemon=True).start()
 
 
 def _fetch_models(cfg: dict[str, Any]) -> list[str]:
@@ -846,7 +846,7 @@ def _fetch_models(cfg: dict[str, Any]) -> list[str]:
 
 
 class JsonEvents:
-    """`freehand -p --json`: one JSON object per line on stdout for what the agent does."""
+    """`freed -p --json`: one JSON object per line on stdout for what the agent does."""
 
     STREAM = {"response.output_text.delta": "text", "response.reasoning_summary_text.delta": "reasoning"}
 

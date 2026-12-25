@@ -5,18 +5,18 @@ import os
 import io
 from rich.console import Console
 
-from freehand import hooks, session, ui, usercommands
-from freehand.runtime import agent as rt, auth
+from freed import hooks, session, ui, usercommands
+from freed.runtime import agent as rt, auth
 
 
-def test_commands_come_from_files_skills_and_freehand_and_expand_with_their_arguments(tmp_path, isolated_home):
+def test_commands_come_from_files_skills_and_freed_and_expand_with_their_arguments(tmp_path, isolated_home):
     mine = auth.home() / "commands"
     mine.mkdir(parents=True)
     (mine / "fix-issue.md").write_text("---\ndescription: fix a GitHub issue\n---\nFix issue $ARGUMENTS, with a test.")
     (mine / "Bad Name.md").write_text("ignored")
     project = tmp_path / "proj"
-    (project / ".freehand" / "commands").mkdir(parents=True)
-    (project / ".freehand" / "commands" / "fix-issue.md").write_text("# The project's own\nFix it the project's way.")
+    (project / ".freed" / "commands").mkdir(parents=True)
+    (project / ".freed" / "commands" / "fix-issue.md").write_text("# The project's own\nFix it the project's way.")
     (project / ".agents" / "skills" / "deploy").mkdir(parents=True)
     (project / ".agents" / "skills" / "deploy" / "SKILL.md").write_text(
         "---\nname: deploy\ndescription: ship it\n---\nsteps")
@@ -37,8 +37,8 @@ def test_commands_come_from_files_skills_and_freehand_and_expand_with_their_argu
 
 def test_run_headless_uses_session_workdir_for_hooks_renderer_and_commands(tmp_path, isolated_home, monkeypatch):
     project = tmp_path / "proj"
-    (project / ".freehand" / "commands").mkdir(parents=True)
-    (project / ".freehand" / "commands" / "greet.md").write_text("Say hello to $ARGUMENTS", encoding="utf-8")
+    (project / ".freed" / "commands").mkdir(parents=True)
+    (project / ".freed" / "commands" / "greet.md").write_text("Say hello to $ARGUMENTS", encoding="utf-8")
     session.set_trust(project, True)
     session_dir = session.create(project, interactive=False)
     seen: dict[str, object] = {}
@@ -60,7 +60,7 @@ def test_a_skill_named_in_the_middle_of_a_message_is_expanded(tmp_path, monkeypa
     skill = home / "skills" / "deploy"
     skill.mkdir(parents=True)
     (skill / "SKILL.md").write_text("---\nname: deploy\ndescription: ship it\n---\nSteps\n")
-    monkeypatch.setenv("FREEHAND_HOME", str(home))
+    monkeypatch.setenv("FREED_HOME", str(home))
     out = usercommands.expand(tmp_path, "please /deploy staging", project=False)
     assert out.startswith("please /deploy staging") and "Use the `deploy` skill" in out
     assert usercommands.expand(tmp_path, "see /nothing and a/deploy and /usr/bin", project=False) is None \

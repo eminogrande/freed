@@ -9,8 +9,8 @@ import sys
 import pytest
 
 from fakes import FakeRouter, call, meta, say, user_texts
-from freehand import cli, session
-from freehand.runtime import auth, providers
+from freed import cli, session
+from freed.runtime import auth, providers
 
 
 # ---- settings ------------------------------------------------------------------------------------------------------ #
@@ -49,14 +49,14 @@ def test_print_mode_without_credentials_says_how_to_get_them_and_sends_nothing(t
     monkeypatch.chdir(tmp_path)
     assert cli.main(["-p", "say hi"]) == 2
     err = capsys.readouterr().err
-    assert "freehand login" in err and "NURI_API_KEY" in err
+    assert "freed login" in err and "NURI_API_KEY" in err
     assert not list(session.sessions_dir().iterdir())                         # no session is left behind
 
 
 def test_a_gateway_or_a_local_server_needs_no_credentials():
     assert session.credentials_problem({"provider": "openai-chat", "api_base": "http://127.0.0.1:11434/v1"}) is None
     assert session.credentials_problem({"provider": "openai-chat", "auth": "none"}) is None
-    assert "freehand login" in session.credentials_problem({"provider": "openai-chat"})
+    assert "freed login" in session.credentials_problem({"provider": "openai-chat"})
 
 
 def test_a_saved_api_key_signs_requests_and_is_never_printed(tmp_path, monkeypatch, capsys, isolated_home):
@@ -101,13 +101,13 @@ def test_the_router_key_makes_new_sessions_use_the_router(tmp_path, monkeypatch,
 
 def test_the_home_is_private_to_its_owner_even_if_an_older_version_left_it_open(tmp_path, monkeypatch):
     fresh = tmp_path / "fresh"
-    monkeypatch.setenv("FREEHAND_HOME", str(fresh))
+    monkeypatch.setenv("FREED_HOME", str(fresh))
     assert auth.home() == fresh
     assert stat.S_IMODE(fresh.stat().st_mode) == 0o700
     old = tmp_path / "old"
     old.mkdir(mode=0o755)
     old.chmod(0o755)
-    monkeypatch.setenv("FREEHAND_HOME", str(old))
+    monkeypatch.setenv("FREED_HOME", str(old))
     auth.home()
     assert stat.S_IMODE(old.stat().st_mode) == 0o700
 
@@ -127,9 +127,9 @@ def test_without_a_task_nothing_starts_and_the_headless_form_is_named(tmp_path, 
     for argv in ([], ["-c"], ["--resume", "abc"]):
         assert cli.main(argv) == 2
     err = capsys.readouterr().err
-    assert "headless only" in err and 'freehand -p "<task>"' in err
+    assert "headless only" in err and 'freed -p "<task>"' in err
     assert not session.sessions_dir().exists()           # nothing was started
-    assert [importlib.util.find_spec(f"freehand.{m}") for m in ("tui", "style", "terminal_theme")] == [None] * 3
+    assert [importlib.util.find_spec(f"freed.{m}") for m in ("tui", "style", "terminal_theme")] == [None] * 3
 
 
 # ---- what the first message carries -------------------------------------------------------------------------------- #
@@ -182,8 +182,8 @@ def test_print_mode_expands_slash_commands_that_are_messages(tmp_path, monkeypat
     (auth.home() / "commands").mkdir(parents=True)
     (auth.home() / "commands" / "fix-issue.md").write_text("Fix issue $ARGUMENTS, with a test.")
     work = tmp_path / "work"
-    (work / ".freehand" / "commands").mkdir(parents=True)
-    (work / ".freehand" / "commands" / "theirs.md").write_text("The project's own way.")
+    (work / ".freed" / "commands").mkdir(parents=True)
+    (work / ".freed" / "commands" / "theirs.md").write_text("The project's own way.")
     srv = FakeRouter([[say("one")], [say("two")], [say("three")], [say("four")]])
     try:
         session.save_setting("api_base", srv.url)
@@ -202,8 +202,8 @@ def test_print_mode_expands_slash_commands_that_are_messages(tmp_path, monkeypat
 
 
 def test_print_mode_uses_a_trusted_projects_commands(tmp_path, monkeypatch):
-    (tmp_path / ".freehand" / "commands").mkdir(parents=True)
-    (tmp_path / ".freehand" / "commands" / "theirs.md").write_text("The project's own way.")
+    (tmp_path / ".freed" / "commands").mkdir(parents=True)
+    (tmp_path / ".freed" / "commands" / "theirs.md").write_text("The project's own way.")
     session.set_trust(tmp_path, True)
     srv = FakeRouter([[say("done")]])
     try:

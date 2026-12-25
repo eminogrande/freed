@@ -1,8 +1,8 @@
-"""How Freehand starts a Python helper of its own (a terminal, an MCP worker, the web server).
+"""How Freed starts a Python helper of its own (a terminal, an MCP worker, the web server).
 
 `python -m module` puts the working directory first on sys.path, and these helpers run in the project folder: a
-project that has a `freehand/` folder, or a file named like a standard module (`json.py`, `fcntl.py`), would then be
-imported in place of Freehand's own code just by opening the project. The helper is started with `-c` instead, and
+project that has a `freed/` folder, or a file named like a standard module (`json.py`, `fcntl.py`), would then be
+imported in place of Freed's own code just by opening the project. The helper is started with `-c` instead, and
 its first act is to drop that entry before anything else is imported. Standard library only: the runtime is also
 copied on its own into task containers.
 """

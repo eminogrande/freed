@@ -14,7 +14,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from freehand.runtime import pylaunch
+from freed.runtime import pylaunch
 
 
 class Terminal:
@@ -34,7 +34,7 @@ class Terminal:
             shell = os.environ.get("SHELL") or "/bin/bash"
             env = {**os.environ, "TERM": "xterm-256color", "COLORTERM": "truecolor"}
             command = ([sys.executable, "__terminal__", shell] if getattr(sys, "frozen", False)
-                       else pylaunch.module_command("freehand.terminal_child", shell))
+                       else pylaunch.module_command("freed.terminal_child", shell))
             self.process: Any = subprocess.Popen(command, cwd=cwd, stdin=slave, stdout=slave, stderr=slave,
                                                  start_new_session=True, env=env)
         except BaseException:
@@ -42,7 +42,7 @@ class Terminal:
             raise
         finally:
             os.close(slave)
-        threading.Thread(target=self._read, daemon=True, name="freehand-terminal").start()
+        threading.Thread(target=self._read, daemon=True, name="freed-terminal").start()
 
     def _read(self) -> None:
         decoder = codecs.getincrementaldecoder("utf-8")("replace")

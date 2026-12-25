@@ -1,6 +1,6 @@
 # Model-facing runtime core
-/src/freehand/prompt.md @ClarenceStark
-/src/freehand/runtime/ @ClarenceStark
+/src/freed/prompt.md @ClarenceStark
+/src/freed/runtime/ @ClarenceStark
 
 # CI, release pipelines, installers, and packaging supply chain
 /.github/ @ClarenceStark

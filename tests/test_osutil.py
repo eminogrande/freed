@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from freehand.runtime import osutil
+from freed.runtime import osutil
 
 
 def wait_for(condition, seconds=20.0):
@@ -53,7 +53,7 @@ EXACT = [
     ("cat <<'EOF'\n" + r"""{"p": "/home/me/a\\b", "q": "a\\"b"}""" + "\ntrailing backslash\\\nEOF",
      r"""{"p": "/home/me/a\\b", "q": "a\\"b"}|trailing backslash\|"""),
     (r"""echo 'x' | sed 's/x/a\\b"c/'""", r"""a\b"c|"""),
-    ("""echo "[${__FREEHAND_COMMAND-unset}][${__FREEHAND_COMMAND_FILE-unset}]"; env | grep -c '^__FREEHAND'; exit 7""",
+    ("""echo "[${__FREED_COMMAND-unset}][${__FREED_COMMAND_FILE-unset}]"; env | grep -c '^__FREED'; exit 7""",
      "[unset][unset]|0|"),
 ]
 
@@ -96,7 +96,7 @@ def test_a_lock_is_held_between_handles_and_released(tmp_path):
 
 def test_a_lock_held_by_another_process_is_seen_and_waited_for(tmp_path):
     path = tmp_path / "x.lock"
-    code = ("import sys, time; from freehand.runtime import osutil; f = open(sys.argv[1], 'a+'); osutil.lock(f); "
+    code = ("import sys, time; from freed.runtime import osutil; f = open(sys.argv[1], 'a+'); osutil.lock(f); "
             "print('locked', flush=True); time.sleep(1.5)")
     holder = subprocess.Popen([sys.executable, "-c", code, str(path)], stdout=subprocess.PIPE, text=True)
     try:
@@ -124,7 +124,7 @@ def test_a_command_line_is_split_into_arguments(monkeypatch):
 
 def test_files_read_as_bytes_keep_unix_line_endings(tmp_path):
     """The runtime sends prompt.md as its bytes: a line ending other than LF would reach the model."""
-    from freehand import session
+    from freed import session
     d = session.create(tmp_path, interactive=True)
     assert b"\r" not in (d / "prompt.md").read_bytes()
 
@@ -167,7 +167,7 @@ def test_a_file_that_is_not_there_is_said_at_once(tmp_path):
 
 
 def test_checkpoint_and_turn_locks_allow_readers_but_block_removal(isolated_home):
-    from freehand import session
+    from freed import session
 
     folder = session.create(None, interactive=True)
     with session.checkpointing(folder), session.checkpointing(folder):

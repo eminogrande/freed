@@ -1,11 +1,11 @@
 # Configuration
 
-Freehand keeps everything under `~/.freehand/` (or `$FREEHAND_HOME`).
+Freed keeps everything under `~/.freed/` (or `$FREED_HOME`).
 
 | Path | Contents |
 |---|---|
 | `config.json` | your settings: the defaults of new sessions |
-| `auth.json` | credentials (mode 0600): API keys saved with `freehand login` |
+| `auth.json` | credentials (mode 0600): API keys saved with `freed login` |
 | `AGENTS.md` | your own instructions, given to the model at the start of every session |
 | `skills/` | your skills (see [Skills](usage.md#skills)) |
 | `sessions/` | one directory per session |
@@ -13,10 +13,10 @@ Freehand keeps everything under `~/.freehand/` (or `$FREEHAND_HOME`).
 
 ## `config.json`
 
-One JSON object. Every key is optional. `session_titles` and `projects` are written by Freehand; the trust
+One JSON object. Every key is optional. `session_titles` and `projects` are written by Freed; the trust
 answers in `projects` are yours to write by hand.
 
-A file that is not valid JSON stops Freehand at startup with the line and column of the mistake. It is never
+A file that is not valid JSON stops Freed at startup with the line and column of the mistake. It is never
 replaced by defaults and never written over.
 
 ### Model and provider
@@ -38,13 +38,13 @@ replaced by defaults and never written over.
 | `stream_idle_timeout_ms` | milliseconds | `300000` | timeout waiting for response data; a connection that sends only keep-alives gets four times as long |
 | `retry_budget_s` | seconds or `null` | `null` | optional cap on accumulated retry waits, excluding request time |
 | `gateway` | an object | none | route requests through one service: `{"api_base": "...", "api_key_env": "NAME"}`; an optional `"accounts"` object pins account names by model prefix |
-| `mcp_servers` | `{"<name>": {...}}` | none | MCP servers, written by `freehand mcp add`: see [MCP servers](usage.md#mcp-servers) |
+| `mcp_servers` | `{"<name>": {...}}` | none | MCP servers, written by `freed mcp add`: see [MCP servers](usage.md#mcp-servers) |
 
 `model`, `api_base`, `api_key_env`, `auth` and `request_extra` belong to the provider in the same file.
 A `gateway` object takes precedence over `api_base` and routes every request through Chat Completions at its
 address, signing with the key named by its `api_key_env`.
 
-`freehand models --sync` refreshes local context windows, output limits and pricing from `model_catalog_url`
+`freed models --sync` refreshes local context windows, output limits and pricing from `model_catalog_url`
 into `models.json`. A bundled models.dev snapshot ships with the package as an offline fallback; builds and
 normal use do not download it. Catalog values are suggestions, not a guarantee of your endpoint's allowance.
 
@@ -66,7 +66,7 @@ the provider's details. Retrying resends the last user message after rewinding o
 
 ### Reasoning effort
 
-Freehand sends the selected `reasoning_effort` unchanged. It does not upgrade or downgrade levels to fit a model.
+Freed sends the selected `reasoning_effort` unchanged. It does not upgrade or downgrade levels to fit a model.
 An unsupported level can return a provider error; choose a supported level explicitly. For Chat Completions,
 `request_extra` remains an explicit wire override.
 
@@ -75,7 +75,7 @@ An unsupported level can return a provider error; choose a supported level expli
 Headless runs leave progress updates off unless their config sets `"progress_updates": true`. When on, the model
 gives one short sentence before the first tool call, then meaningful updates at findings, changes of direction or
 blockers, without narrating internal deliberation. The extra instructions, messages and reminders use a few more
-tokens. Write it in `~/.freehand/config.json` for new sessions, or in a session's `config.json` before resuming it.
+tokens. Write it in `~/.freed/config.json` for new sessions, or in a session's `config.json` before resuming it.
 
 The bash tool's schema always has a required `description` string, whether or not progress updates are on: a
 brief, user-facing title in the person's language. The description never participates in command execution.
@@ -84,9 +84,9 @@ When disabled, neither the extra prompt nor new reminders are added; earlier con
 
 ### Optional context compaction
 
-Context remains model-managed by default: Freehand does not summarize or remove history on a schedule. The one
+Context remains model-managed by default: Freed does not summarize or remove history on a schedule. The one
 exception is a last-resort fallback, described below, for a context that would no longer fit the model's window.
-To opt into rolling automatic summaries, add this object to `~/.freehand/config.json` for new sessions:
+To opt into rolling automatic summaries, add this object to `~/.freed/config.json` for new sessions:
 
 ```json
 {
@@ -110,7 +110,7 @@ To opt into rolling automatic summaries, add this object to `~/.freehand/config.
 When a context window is known, the effective threshold is the smaller of `threshold_tokens` and
 `context_window - reserve_tokens`. Without a known window, set an explicit threshold. The check runs before
 ordinary model requests; it triggers when context **exceeds** the threshold, not at a fixed percentage. The last
-successful request's token usage plus estimates for subsequent messages is preferred; otherwise Freehand falls
+successful request's token usage plus estimates for subsequent messages is preferred; otherwise Freed falls
 back to approximate character-based counting. This is not a precise tokenizer or a hard upper bound, especially
 for images and non-English text. Use enough headroom for your workload.
 
@@ -118,7 +118,7 @@ The current model generates a structured summary of older messages, updating any
 messages keep their native API format and tool calls stay with their results. The summarizer has no tools.
 It does not use a provider's native compact endpoint or automatically select a different model.
 
-**Fallback.** While `enabled` is `false`, Freehand still summarizes the same way as a last resort, but only when
+**Fallback.** While `enabled` is `false`, Freed still summarizes the same way as a last resort, but only when
 the context exceeds the model's window less `reserve_tokens` (`threshold_tokens` is ignored; without a known window,
 only an overflow error triggers it), or when the service reports an overflow. A turn that reaches that point would
 otherwise end as *context full*; a model that keeps its own context short never reaches it. Small models with short
@@ -130,7 +130,7 @@ to its first 2,000 characters. File paths and operations are retained through th
 arbitrary shell commands. Unsuccessful, refused, incomplete, non-shrinking or cancelled summaries do not replace
 the original context. With compaction enabled, a context-overflow error can trigger one compaction and retry;
 a sole oversized message or history with no safe removable prefix can still overflow. If the service rejects the
-compacted history as invalid, Freehand restores the pre-compaction conversation and stops the turn rather than
+compacted history as invalid, Freed restores the pre-compaction conversation and stops the turn rather than
 paying to summarize it again.
 
 Before replacement, the entire original transcript is archived under
@@ -161,9 +161,9 @@ reloads it. No main prompt, tool description, or status-line format is changed b
 ### Credentials
 
 A key is looked up by the name in `api_key_env`: first in the environment, then among the keys saved with
-`freehand login` or `freehand login --key-env NAME`. A saved key sits in `auth.json`, which only your account
+`freed login` or `freed login --key-env NAME`. A saved key sits in `auth.json`, which only your account
 can read; a key in the environment is passed on to every command the model runs (unless
-`shell_environment_policy` leaves it out). `freehand status` shows which credentials are there without showing them.
+`shell_environment_policy` leaves it out). `freed status` shows which credentials are there without showing them.
 
 The default key variable (`NURI_API_KEY`) is sent only to the default address. With an `api_base` of your own
 (a gateway, a proxy, a local server) no key is sent unless `api_key_env` names one, so a key is never handed to
@@ -171,17 +171,17 @@ a service it was not issued for.
 
 ### Commands, trust and hooks
 
-Freehand has no sandbox: commands run with your account's permissions. See the
+Freed has no sandbox: commands run with your account's permissions. See the
 [security model](security.md).
 
 | Key | Values | Default | Meaning |
 |---|---|---|---|
 | `shell_environment_policy` | object | inherit all | subprocess env policy: `inherit` (`all`/`core`/`none`), `ignore_default_excludes` (`false` scrubs `*KEY*`/`*SECRET*`/`*TOKEN*`), `exclude`, `include_only`, `set` |
 | `hooks` | `{"<event>": [...]}` | none | user-only lifecycle hooks (`on_session_start`, `pre_bash`, `post_bash`, `post_turn`); non-zero `pre_bash` blocks the command |
-| `model_catalog_url` | URL or `null` | `https://models.dev/api.json` | catalog used by `freehand models --sync` for context windows and pricing; `null` disables sync |
+| `model_catalog_url` | URL or `null` | `https://models.dev/api.json` | catalog used by `freed models --sync` for context windows and pricing; `null` disables sync |
 | `projects` | `{"<path>": "trusted" \| "untrusted"}` | none | which folders are trusted: whether their `AGENTS.md` and project skills are loaded |
 
-Freehand waits for a hook's own command; processes the hook starts in the background keep running after it exits.
+Freed waits for a hook's own command; processes the hook starts in the background keep running after it exits.
 Redirect such a process's output (`cmd > /dev/null 2>&1 &`, or to a log file): otherwise what it prints is kept in a
 hidden temporary file until it exits.
 
@@ -197,7 +197,7 @@ See [Trust and permissions](usage.md#trust-and-permissions).
 
 Each session directory has a `config.json` with the settings it runs with, copied from the above when it is
 created. Its keys, with one line each, are under `_doc` in `DEFAULT_CONFIG`
-([`runtime/agent.py`](../src/freehand/runtime/agent.py)): among them `max_turns`, `max_cost_usd`,
+([`runtime/agent.py`](../src/freed/runtime/agent.py)): among them `max_turns`, `max_cost_usd`,
 `pricing_per_token`, `context_window`, `tool_output_max_chars` and `writable_roots`. Edit it between runs to change
 one session only.
 
@@ -209,9 +209,9 @@ numbers and usage totals remain cumulative. `max_cost_usd` still limits the tota
 
 | Variable | Meaning |
 |---|---|
-| `FREEHAND_HOME` | where all of the above lives, instead of `~/.freehand` |
+| `FREED_HOME` | where all of the above lives, instead of `~/.freed` |
 | `NURI_API_KEY` | the default API key; any other name can be set with `api_key_env` |
-| `FREEHAND_INSTALL_SPEC` | for `install.sh`: what to install instead of the GitHub source, such as a local checkout |
+| `FREED_INSTALL_SPEC` | for `install.sh`: what to install instead of the GitHub source, such as a local checkout |
 
 An entry of `mcp_servers` is `{"command": "...", "args": [...], "env": {...}}` for a server started as a process,
 or `{"url": "...", "headers": {...}}` for one over HTTP. `${NAME}` in `env` and `headers` values is read from the
@@ -219,6 +219,6 @@ environment at each call.
 
 ## There is no project configuration
 
-A repository cannot change Freehand's settings: a file in it could point requests (and your key) at another
+A repository cannot change Freed's settings: a file in it could point requests (and your key) at another
 server, add a hook, or add an MCP server. What a repository can give the model is instructions
 (`AGENTS.md`) and skills, and only in a folder you trust.

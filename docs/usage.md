@@ -3,32 +3,30 @@
 ## Commands
 
 ```bash
-freehand login            # save an API key from the router; it is asked for, never an argument
-freehand status           # which credentials are there
+freed login            # save an API key from the router; it is asked for, never an argument
+freed status           # which credentials are there
 cd your/project
-freehand -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
-freehand -p "..." --json  # headless with one JSON event per line on stdout
-freehand -c -p "and now the tests"   # headless: the next message of the last session here (--resume ID for another)
-git diff | freehand -p -  # headless: the task is read from standard input
-freehand check            # a tiny live agent run that confirms the key works end to end
-freehand -p "fix the test" --api-base https://gateway.example/v1 --api-key-env GW_KEY --model <id>
-freehand models           # the models you can use (--sync to refresh the catalog)
-freehand skills           # the skills a session here is told about
-freehand mcp              # MCP servers: list, add (--persistent for long-lived stdio), remove (see below)
-freehand sessions         # list (--all), `sessions export <id>` (Markdown, --html for a page), `sessions rm <id>`
-freehand stats            # token use over the last 7 days in Freehand sessions
-freehand doctor           # offline environment and security self-check (no API calls)
-freehand gc               # reclaim disk space under ~/.freehand (--days 30, --dry-run)
-freehand update           # upgrade with whichever tool installed Freehand
+freed -p "fix the failing test"   # headless: activity on stderr, the final summary on stdout
+freed -p "..." --json  # headless with one JSON event per line on stdout
+freed -c -p "and now the tests"   # headless: the next message of the last session here (--resume ID for another)
+git diff | freed -p -  # headless: the task is read from standard input
+freed check            # a tiny live agent run that confirms the key works end to end
+freed -p "fix the test" --api-base https://gateway.example/v1 --api-key-env GW_KEY --model <id>
+freed models           # the models you can use (--sync to refresh the catalog)
+freed skills           # the skills a session here is told about
+freed mcp              # MCP servers: list, add (--persistent for long-lived stdio), remove (see below)
+freed sessions         # list (--all), `sessions export <id>` (Markdown, --html for a page), `sessions rm <id>`
+freed stats            # token use over the last 7 days in Freed sessions
+freed doctor           # offline environment and security self-check (no API calls)
+freed gc               # reclaim disk space under ~/.freed (--days 30, --dry-run)
+freed update           # upgrade with whichever tool installed Freed
 ```
 
-freedr dispatches freed workers.
+Freed signs in to no account: it uses an API key, `NURI_API_KEY` in the environment, or the one saved with
+`freed login`. With nothing to sign in with, a run says what is missing and exits with status 2; nothing is
+sent. A key typed at `freed login` is read unseen and kept in `~/.freed/auth.json` only. There is no
 
-Freehand signs in to no account: it uses an API key, `NURI_API_KEY` in the environment, or the one saved with
-`freehand login`. With nothing to sign in with, a run says what is missing and exits with status 2; nothing is
-sent. A key typed at `freehand login` is read unseen and kept in `~/.freehand/auth.json` only. There is no
-
-interactive interface: `freehand` without a task says so and exits with status 2.
+interactive interface: `freed` without a task says so and exits with status 2.
 
 ## Endpoints
 
@@ -36,8 +34,8 @@ One protocol is built in: OpenAI-compatible Chat Completions (`openai-chat`). By
 `https://auto.paymentrequired.com/v1` and picks the model itself (`"model": "auto"`).
 
 `--api-base <url>` points a run at any compatible service, and `--api-key-env <VAR>` names the variable its key is
-read from (`freehand login --key-env <VAR>` saves one). `--model` and `--effort` choose the model and the reasoning
-effort of a run. For a service you use often, `gateway` in `~/.freehand/config.json` keeps the endpoint and key
+read from (`freed login --key-env <VAR>` saves one). `--model` and `--effort` choose the model and the reasoning
+effort of a run. For a service you use often, `gateway` in `~/.freed/config.json` keeps the endpoint and key
 variable, so a run needs no flags. Every setting is in [config.md](config.md).
 
 ## In a session (headless output)
@@ -49,9 +47,9 @@ line. The model's final reply goes to stdout when the run ended well. See [Headl
 ## What the model is given
 
 The first message of a session carries the environment (cwd, OS, shell, date, git root), your own
-`~/.freehand/AGENTS.md` if you keep one, every `AGENTS.md` from the repository root down to the current directory
+`~/.freed/AGENTS.md` if you keep one, every `AGENTS.md` from the repository root down to the current directory
 (`CLAUDE.md` where a directory has no `AGENTS.md`), and one line per skill. The system prompt is
-[`src/freehand/prompt.md`](../src/freehand/prompt.md): seven lines.
+[`src/freed/prompt.md`](../src/freed/prompt.md): seven lines.
 
 ## Skills
 
@@ -66,33 +64,33 @@ description: Cut a release: bump the version, tag, build, publish.
 1. ...
 ```
 
-Freehand looks in `~/.freehand/skills/`, and in a folder you trust also in `.agents/skills/` and
-`.freehand/skills/` of the repository and of the current directory. The model is told each skill's name,
+Freed looks in `~/.freed/skills/`, and in a folder you trust also in `.agents/skills/` and
+`.freed/skills/` of the repository and of the current directory. The model is told each skill's name,
 description and path, and reads the file itself when a task matches; nothing of a skill is in the context until
-then. `freehand skills` lists what a session is told about. Without skills the first message is what
+then. `freed skills` lists what a session is told about. Without skills the first message is what
 it was. `/NAME` (a skill's name) asks the model to use that skill.
 
 ### Your own commands
 
-A Markdown file in `~/.freehand/commands/` (and, in a folder you trust, in `.freehand/commands/` of the repository)
+A Markdown file in `~/.freed/commands/` (and, in a folder you trust, in `.freed/commands/` of the repository)
 is a command named after it, in a headless task: `/fix-issue 42` sends the text of `fix-issue.md`,
 with `42` put in at `$ARGUMENTS` (or after the text). A `description:` between `---` lines at the top describes it.
 It sends a message as you would type it.
 
 ## MCP servers
 
-Freehand gives the model one tool, bash, and MCP does not change that: a server is reached with a command.
+Freed gives the model one tool, bash, and MCP does not change that: a server is reached with a command.
 
 ```bash
-freehand mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/notes   # a server started as a process
-freehand mcp add docs --url https://example.com/mcp --header 'Authorization=Bearer ${DOCS_TOKEN}'   # one over HTTP
-freehand mcp                      # list them; `freehand mcp remove NAME` removes one
-freehand mcp tools files          # a server's tools, one line each
-freehand mcp tools files read_file   # one tool with its description and input schema
-freehand mcp call files read_file '{"path": "todo.md"}'
+freed mcp add files -- npx -y @modelcontextprotocol/server-filesystem ~/notes   # a server started as a process
+freed mcp add docs --url https://example.com/mcp --header 'Authorization=Bearer ${DOCS_TOKEN}'   # one over HTTP
+freed mcp                      # list them; `freed mcp remove NAME` removes one
+freed mcp tools files          # a server's tools, one line each
+freed mcp tools files read_file   # one tool with its description and input schema
+freed mcp call files read_file '{"path": "todo.md"}'
 ```
 
-Servers are kept under `mcp_servers` in `~/.freehand/config.json`. `${NAME}` in `--env` and `--header` values is
+Servers are kept under `mcp_servers` in `~/.freed/config.json`. `${NAME}` in `--env` and `--header` values is
 read from the environment at each call, so a token does not have to be in the file.
 
 A session whose first message is sent while servers are set up is told their names and the `tools` and `call`
@@ -104,7 +102,7 @@ this client asks a server for; a server's own requests (sampling, roots, elicita
 
 ## Headless runs
 
-`freehand -p TASK` works on one task and prints the model's summary on stdout; what it does on the way goes to
+`freed -p TASK` works on one task and prints the model's summary on stdout; what it does on the way goes to
 stderr. The exit status is 0 when the run ended normally, 1 on an error or a reached usage limit, 2 when it could
 not start (no credentials, no task) and 130 when interrupted.
 
@@ -135,15 +133,15 @@ change it, so ignore what you do not know.
 
 ## Trust and permissions
 
-Freehand has no sandbox and does not ask before a command runs. Every command the model runs, and every MCP server it
+Freed has no sandbox and does not ask before a command runs. Every command the model runs, and every MCP server it
 calls, does whatever your account can do: read and write any of your files, use the network, push with your git
-credentials. That is by design: you draw the boundary around Freehand, not inside it. For a repository or a task
-you do not trust, run Freehand in a container or a VM ([container.md](container.md) has a ready setup).
+credentials. That is by design: you draw the boundary around Freed, not inside it. For a repository or a task
+you do not trust, run Freed in a container or a VM ([container.md](container.md) has a ready setup).
 
 Nobody is asked whether you trust a folder: the answer is kept per repository under `projects` in
-`~/.freehand/config.json`, where you write `"trusted"` or `"untrusted"` for a path yourself. Trust decides one
+`~/.freed/config.json`, where you write `"trusted"` or `"untrusted"` for a path yourself. Trust decides one
 thing: whether the folder's `AGENTS.md` (or `CLAUDE.md`) and its
-project skills (`.agents/skills/`, `.freehand/skills/`) go into the first message of a session. A folder you have
+project skills (`.agents/skills/`, `.freed/skills/`) go into the first message of a session. A folder you have
 not trusted cannot add instructions to the model that way. It does not limit what commands can do.
 
 What still keeps a mistake small:
@@ -160,28 +158,28 @@ See the [security model](security.md).
 
 | Path | Contents |
 |---|---|
-| `~/.freehand/auth.json` | credentials (mode 0600): saved API keys |
-| `~/.freehand/config.json` | your settings: every key is in [config.md](config.md) |
-| `~/.freehand/AGENTS.md` | your own instructions for every session |
-| `~/.freehand/skills/` | your skills |
-| `~/.freehand/sessions/` | one directory per session: transcript, journal, call trace |
-| `~/.freehand/models.json` | cached model list and context windows |
+| `~/.freed/auth.json` | credentials (mode 0600): saved API keys |
+| `~/.freed/config.json` | your settings: every key is in [config.md](config.md) |
+| `~/.freed/AGENTS.md` | your own instructions for every session |
+| `~/.freed/skills/` | your skills |
+| `~/.freed/sessions/` | one directory per session: transcript, journal, call trace |
+| `~/.freed/models.json` | cached model list and context windows |
 
 ## Prices
 
 The cost shown to you and to the model comes from a built-in table of list prices
-(`PRICING` in [`runtime/agent.py`](../src/freehand/runtime/agent.py), with the date each block was read). Providers
+(`PRICING` in [`runtime/agent.py`](../src/freed/runtime/agent.py), with the date each block was read). Providers
 change prices; when the table is out of date, set `pricing_per_token` in a session's `config.json`. A model the table
 does not know shows no cost rather than a wrong one.
 
 ### Local images in an edited transcript
 
 An explicit image attachment in a user message can point to a local image, for example a `file:///tmp/shot.png`
-URL or a path relative to the session's working directory. Freehand reads only regular PNG, JPEG, GIF or WebP
+URL or a path relative to the session's working directory. Freed reads only regular PNG, JPEG, GIF or WebP
 files under the working directory, the session's `images` folder or the system temporary directories. The limit
 is 20 MB or a smaller configured `image_max_bytes`. Plain text paths and tool arguments do not attach files.
 
-When Freehand takes up a local attachment, the image is copied to `image-blobs/` in that session. The transcript
+When Freed takes up a local attachment, the image is copied to `image-blobs/` in that session. The transcript
 keeps a short content reference. Each request sends the saved image, even if the original file later changes or
 is deleted. Add the path again to show a newer screenshot. If a local file cannot be used, a text note replaces
 only that attachment. Keep `image-blobs/` with the transcript when moving a session; forks copy it automatically.
@@ -189,7 +187,7 @@ only that attachment. Keep `image-blobs/` with the transcript when moving a sess
 ### Optional fixed-threshold context compaction
 
 By default, the model decides what to keep by editing its own transcript. To enable automatic rolling summaries,
-add a `compaction` object to `~/.freehand/config.json`: set `enabled` to `true`, `threshold_tokens` to where it
+add a `compaction` object to `~/.freed/config.json`: set `enabled` to `true`, `threshold_tokens` to where it
 starts (a token threshold), and `keep_recent_tokens` to how much recent context to keep.
 A running turn finishes before the setting changes. Turning it off restores model-managed behavior
 for future requests; existing summaries remain. While it is off, a last-resort fallback still summarizes once

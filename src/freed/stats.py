@@ -1,4 +1,4 @@
-"""Token use over a period: Freehand's own sessions.
+"""Token use over a period: Freed's own sessions.
 
 Costs are estimates at API prices from the runtime's price table; models without a price are counted but not priced.
 """
@@ -8,9 +8,9 @@ import json
 import time
 from dataclasses import dataclass, field
 
-from freehand import session
-from freehand.runtime import osutil
-from freehand.runtime.agent import PRICING, base_model, cached_pricing
+from freed import session
+from freed.runtime import osutil
+from freed.runtime.agent import PRICING, base_model, cached_pricing
 
 
 @dataclass
@@ -50,7 +50,7 @@ def estimate(model: str | None, inp: int, cached: int, written: int, out: int) -
             + out * pr["output"])
 
 
-def freehand(since: float, by: dict[str, Totals]) -> None:
+def freed(since: float, by: dict[str, Totals]) -> None:
     for s in session.all_sessions():
         if s["updated"] < since:
             continue
@@ -60,16 +60,16 @@ def freehand(since: float, by: dict[str, Totals]) -> None:
         except (OSError, ValueError):
             model = None
         cost = float(m.get("cost_usd") or 0) if m.get("cost_known", True) else None
-        by.setdefault(f"Freehand|{model}", Totals()).add(
+        by.setdefault(f"Freed|{model}", Totals()).add(
             s["id"], model, int(m.get("model_calls") or 0), int(m.get("input_tokens") or 0),
             int(m.get("cached_tokens") or 0), int(m.get("cache_write_tokens") or 0), int(m.get("output_tokens") or 0), cost)
 
 
 def collect(days: float) -> dict[str, Totals]:
-    """Freehand's own sessions since *days* ago; nothing else is read."""
+    """Freed's own sessions since *days* ago; nothing else is read."""
     since = time.time() - days * 86400
     by: dict[str, Totals] = {}
-    freehand(since, by)
+    freed(since, by)
     return by
 
 

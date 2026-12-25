@@ -1,4 +1,4 @@
-"""How Freehand runs commands on POSIX: which bash runs them, how a command is stopped together with everything it
+"""How Freed runs commands on POSIX: which bash runs them, how a command is stopped together with everything it
 started, advisory file locks, and reading and replacing files another process may have open.
 
 Standard library only, Python 3.9 (see agent.py). Every function here does what the code it replaced did on POSIX.

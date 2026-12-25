@@ -1,4 +1,4 @@
-# Releasing Freehand
+# Releasing Freed
 
 ## Required checks
 

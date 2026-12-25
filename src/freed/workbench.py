@@ -15,9 +15,9 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
-from freehand import __version__, attachments, safepath, session, workbench_state
-from freehand.runtime import auth, osutil
-from freehand.terminals import Terminal
+from freed import __version__, attachments, safepath, session, workbench_state
+from freed.runtime import auth, osutil
+from freed.terminals import Terminal
 
 
 class WorkbenchError(ValueError):
@@ -200,7 +200,7 @@ def status_rows(root: Path, names: list[str]) -> list[dict]:
 def push_target(root: Path, branch: str, names: list[str] | None = None) -> tuple[str, str] | None:
     """(remote, remote ref) a push of *branch* that has an upstream goes to: the remote Git pushes to
     (branch.<name>.pushRemote, remote.pushDefault, else its upstream's remote), and there the branch it tracks
-    when that is the upstream's remote, else the same name. Freehand pushes exactly this one refspec, so it is also
+    when that is the upstream's remote, else the same name. Freed pushes exactly this one refspec, so it is also
     what the person is shown before confirming. None without an upstream."""
     if not branch or branch.startswith("-"):
         return None
@@ -310,7 +310,7 @@ def validate_advanced(values: dict) -> None:
         if value is None:
             continue
         if key == "compaction":
-            from freehand.runtime.compaction import validate
+            from freed.runtime.compaction import validate
             validate(value)
         elif key == "api_base":
             endpoint(value)
@@ -327,7 +327,7 @@ def validate_advanced(values: dict) -> None:
             require(isinstance(key_env, str) and re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key_env),
                     "Choose the environment variable containing the gateway key.")
         elif key == "provider":
-            from freehand.runtime import providers
+            from freed.runtime import providers
             require(value in providers.PROVIDERS, "Unknown provider.")
         elif key == "auth":
             require(value in ("auto", "api_key", "none"), "Unknown authentication method.")
@@ -420,7 +420,7 @@ class Workbench:
 
     def get(self, action: str, data: dict) -> dict:
         if action == "connections":
-            from freehand import connections
+            from freed import connections
             return connections.overview()
         if action == "state":
             return workbench_state.read()
@@ -446,9 +446,9 @@ class Workbench:
                              "partial": cut, "owners": owners})
             return {"items": rows, "free": shutil.disk_usage(auth.home()).free}
         if action in ("usage", "tasks"):
-            from freehand import ui                 # here, not at the top: ui is heavy and imports half the package
+            from freed import ui                 # here, not at the top: ui is heavy and imports half the package
             rows = []
-            seen = json.loads(workbench_state.read().get("freehand.seen", "{}"))
+            seen = json.loads(workbench_state.read().get("freed.seen", "{}"))
             for s in self.hub.listed_sessions():
                 row = self.hub.row(s)
                 meta = s.get("meta") or {}
@@ -576,7 +576,7 @@ class Workbench:
 
     def _post(self, action: str, data: dict) -> dict:
         if action in ("connection", "connection-models"):
-            from freehand import connections
+            from freed import connections
             if action == "connection-models":
                 return connections.models(data, self.hub.cwd)
             return connections.mutate(data)

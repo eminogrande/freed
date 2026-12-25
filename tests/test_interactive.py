@@ -14,8 +14,8 @@ from rich.console import Console
 
 from fakes import FakeRouter, call, harness_notes, load_runtime, make_session, say, tool_names, tool_outputs, \
     transcript, user_texts
-from freehand import cli, session, ui
-from freehand.runtime import agent as runtime
+from freed import cli, session, ui
+from freed.runtime import agent as runtime
 
 
 # ---- turns ------------------------------------------------------------------------------------------------------------ #

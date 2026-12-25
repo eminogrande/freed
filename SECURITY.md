@@ -13,9 +13,9 @@ please review the latest guidance for Microsoft repositories at
 
 <!-- END MICROSOFT SECURITY.MD BLOCK -->
 
-## What counts as a vulnerability in Freehand
+## What counts as a vulnerability in Freed
 
-Freehand has no sandbox: the model's commands run with the permissions of the person who started it, and nothing
+Freed has no sandbox: the model's commands run with the permissions of the person who started it, and nothing
 asks before one runs (see the [security model](docs/security.md)). The following are by design and out of
 scope:
 
@@ -25,8 +25,8 @@ scope:
 
 In scope, for example:
 
-- Freehand itself running code from a folder before the model runs a command there, such as a command named in a
+- Freed itself running code from a folder before the model runs a command there, such as a command named in a
   repository's `.git/config`, or a hook, setting or MCP server taken from a repository;
 - `AGENTS.md`, `CLAUDE.md` or project skills from a folder the person has not trusted reaching the model;
-- credentials or tokens written to a log, transcript, trace or export by Freehand itself;
+- credentials or tokens written to a log, transcript, trace or export by Freed itself;
 - a flaw in the sign-in flow.

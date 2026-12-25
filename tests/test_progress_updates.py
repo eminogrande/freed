@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from fakes import FakeRouter, call, expected_prompt, load_runtime, make_session, say, transcript
-from freehand.runtime import progress
+from freed.runtime import progress
 
 
 class Clock:

@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler
 import pytest
 
 from fakes import load_runtime, make_session, meta, reply_chunks, say, send_json, send_chunks
-from freehand import cli, session
+from freed import cli, session
 from test_runtime import serve
 
 
@@ -126,7 +126,7 @@ def test_a_reply_cut_off_and_retried_is_said_once_and_the_whole_reply_follows(tm
     import io
 
     from rich.console import Console
-    from freehand import ui
+    from freed import ui
     hits = []
 
     class Handler(BaseHTTPRequestHandler):

@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from freehand.runtime import auth, providers
+from freed.runtime import auth, providers
 from test_runtime import reply, serve
 
 
@@ -44,7 +44,7 @@ def api():
 @pytest.mark.parametrize("request_kind", ["get", "model"])
 def test_api_requests_require_the_final_url(api, status, request_kind):
     url, paths = api
-    agent = SimpleNamespace(cfg={}, user_agent="Freehand")
+    agent = SimpleNamespace(cfg={}, user_agent="Freed")
 
     def send(path):
         if request_kind == "get":

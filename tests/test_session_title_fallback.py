@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from freehand import session
+from freed import session
 
 
 def saved_session(cwd, content):

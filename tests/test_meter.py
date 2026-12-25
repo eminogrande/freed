@@ -1,7 +1,7 @@
 """The context bar, and the slam it plays when the model shrinks its context."""
 from __future__ import annotations
 
-from freehand import meter
+from freed import meter
 
 # the roles and the ribbon the meter reads; a palette is handed in by whoever shows the bar
 P = {"accent": "#A48BFF", "text": "#F5F5F2", "dim": "#9C9CA1", "rule": "#55555C",

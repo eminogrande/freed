@@ -10,7 +10,7 @@ from rich.cells import cell_len
 from rich.console import Console
 
 from fakes import FakeRouter, say
-from freehand import session, ui
+from freed import session, ui
 
 
 @pytest.mark.parametrize("width", [50, 80, 140])
@@ -34,7 +34,7 @@ def test_headless_output_keeps_cjk_tables_and_code_inside_the_width(tmp_path, wi
 
 def test_trace_finds_headless_session_in_cwd_and_check_keeps_toplevel_flags(tmp_path, isolated_home, monkeypatch,
                                                                             capsys):
-    from freehand import cli
+    from freed import cli
 
     monkeypatch.chdir(tmp_path)
     srv = FakeRouter([[say("headless-done")]])
@@ -44,7 +44,7 @@ def test_trace_finds_headless_session_in_cwd_and_check_keeps_toplevel_flags(tmp_
         rc = cli.main(["-p", "say hi"])
         assert rc == 0
         capsys.readouterr()
-        # `freehand trace --verify` with no ID must find the latest headless `-p` session in cwd.
+        # `freed trace --verify` with no ID must find the latest headless `-p` session in cwd.
         assert cli.main(["trace", "--verify"]) == 0
         out = capsys.readouterr().out
         assert "verified" in out.lower() or "ok" in out.lower() or "request" in out.lower()

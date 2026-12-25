@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pytest
 
-from freehand import mcp
+from freed import mcp
 
 
 def client_with_pages(pages):

@@ -15,7 +15,7 @@ try:
 except ImportError:  # standalone runtime
     import osutil  # noqa: E402
 
-PREFIX = "freehand-image:"
+PREFIX = "freed-image:"
 DIRECTORY = "image-blobs"
 MAX_BYTES = 20_000_000
 

@@ -8,7 +8,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
-from freehand.runtime import tcp
+from freed.runtime import tcp
 
 
 @pytest.fixture

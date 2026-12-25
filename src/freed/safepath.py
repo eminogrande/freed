@@ -1,4 +1,4 @@
-"""Removing what Freehand manages, and only that: a path is taken apart from a trusted root one name at a time, and
+"""Removing what Freed manages, and only that: a path is taken apart from a trusted root one name at a time, and
 no symbolic link (or Windows reparse point) on the way is followed. Standard library only."""
 from __future__ import annotations
 

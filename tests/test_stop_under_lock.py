@@ -1,4 +1,4 @@
-"""A stopped turn is tidied while its session lock is held, so another Freehand on the session cannot be overwritten.
+"""A stopped turn is tidied while its session lock is held, so another Freed on the session cannot be overwritten.
 
 Two Agent objects on one session folder stand for two processes: the lock is a flock on the session's lock file, and
 each takes it on a file descriptor of its own.
@@ -13,8 +13,8 @@ import pytest
 from rich.console import Console
 
 from fakes import FakeRouter, call, say, tool_outputs, transcript
-from freehand import session, ui
-from freehand.runtime.agent import Agent, SessionBusy
+from freed import session, ui
+from freed.runtime.agent import Agent, SessionBusy
 
 
 def journal(d):

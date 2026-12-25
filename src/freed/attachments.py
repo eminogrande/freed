@@ -6,7 +6,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Any
 
-from freehand.runtime.agent import image_mime
+from freed.runtime.agent import image_mime
 
 INPUT_MAX = 20_000_000
 IMAGES_MAX = 8
