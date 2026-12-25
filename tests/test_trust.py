@@ -4,14 +4,12 @@ Freehand looks at it."""
 from __future__ import annotations
 
 import json
-import subprocess
 
 import pytest
 
 from fakes import FakeRouter, call, load_runtime, make_session, say, tool_outputs, transcript
 from freehand import cli, session
 from freehand.runtime import agent as runtime
-from freehand.snapshots import Snapshots
 
 
 def outputs(h):
@@ -111,23 +109,3 @@ def test_the_sandbox_flags_are_gone(flag, capsys):
     with pytest.raises(SystemExit) as stopped:
         cli.main([*flag, "-p", "hi"])
     assert stopped.value.code == 2 and "error:" in capsys.readouterr().err
-
-
-# ---- git in a folder nobody has looked at -------------------------------------------------------------------------- #
-def test_looking_at_a_repository_does_not_run_its_fsmonitor(tmp_path):
-    # A repository's own .git/config can name a command for core.fsmonitor; `git ls-files` would run it, so a Git
-    # command Freehand runs in a cloned folder would run code from that folder.
-    work, ran = tmp_path / "repo", tmp_path / "fsmonitor-ran"
-    work.mkdir()
-    subprocess.run(["git", "init", "-q"], cwd=work, check=True)
-    (work / "a.txt").write_text("a\n")
-    subprocess.run(["git", "config", "core.fsmonitor", f"touch {ran}; false"], cwd=work, check=True)
-    subprocess.run(["git", "ls-files", "-co"], cwd=work, capture_output=True)
-    if not ran.exists():
-        pytest.skip("this git does not run core.fsmonitor for ls-files")
-    ran.unlink()
-    assert session.git_root(work) == work.resolve()
-    (tmp_path / "session").mkdir()
-    snaps = Snapshots(tmp_path / "session", work)
-    assert snaps.checkpoint("before") is not None
-    assert not ran.exists()

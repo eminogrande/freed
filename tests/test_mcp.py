@@ -181,7 +181,7 @@ def test_a_session_is_told_the_servers_names_and_how_bash_reaches_them(tmp_path)
 
 def test_the_model_reaches_a_server_with_a_command(stdio_server, tmp_path):
     from fakes import FakeRouter, call, say, tool_names, tool_outputs, user_texts
-    from freehand import control
+    from freehand.runtime.agent import Agent
     work = tmp_path / "work"
     work.mkdir()
     command = session.own_command() + """ mcp call files echo '{"text": "from the model"}'"""
@@ -190,9 +190,10 @@ def test_the_model_reaches_a_server_with_a_command(stdio_server, tmp_path):
         session.save_setting("api_base", srv.url)
         session.set_trust(work, True)
         d = session.create(work, interactive=True)
-        ctl = control.Controller(d, work)
-        assert ctl.send("use the echo tool") == "started"
-        ctl.worker.join(60)
+        a = Agent(d)
+        a.start()
+        # the headless CLI puts the context block in front of the first message (cli.py, `-p` and task.md)
+        assert a.submit(session.context_block(work) + "use the echo tool")[0] == "replied"
     finally:
         srv.close()
     first = user_texts(srv.requests[0]["messages"])[0]

@@ -12,7 +12,6 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
 
 import pytest
 
@@ -20,7 +19,6 @@ from fakes import FakeRouter, call, make_session, say, tool_outputs, transcript
 from freehand import cli, hooks, mcp, session, stats
 from freehand.runtime import agent as runtime
 from freehand.runtime import shellenv
-from freehand.snapshots import Snapshots
 
 
 # ---- 1. Environment policy and folder trust ------------------------------------------------------------------------ #
@@ -198,7 +196,7 @@ def test_tool_bash_validates_timeout_bounds(tmp_path):
     assert "between 1 and 86400" in agent.tool_bash({"command": "echo hi", "timeout_s": 999999}, 3)
 
 
-# ---- 5. Doctor, GC, Catalog sync, Stats, Snapshots, MCP sanitization & persistent daemon --------------------------- #
+# ---- 5. Doctor, GC, Catalog sync, Stats, MCP sanitization & persistent daemon --------------------------- #
 def test_doctor_and_gc_run_offline_and_clean_expected_artifacts(tmp_path, isolated_home, capsys, monkeypatch):
     monkeypatch.chdir(tmp_path)
     # Create stale artifacts under isolated_home
@@ -335,29 +333,6 @@ def test_trash_keeps_the_session_lock_until_the_folder_has_moved(has_lock_file, 
     assert held == [True]
 
 
-@pytest.mark.parametrize("kind", ["title", "messages"])
-def test_an_interrupted_save_leaves_the_previous_session_files(kind, tmp_path, isolated_home, monkeypatch):
-    from freehand import control
-    c = control.Controller(session.create(None, interactive=True), tmp_path)
-    c.save_messages([{"text": "first"}])
-    session.set_title(c.dir, "Before")
-    real_write = Path.write_text
-
-    def cut_off(self, data, *args, **kwargs):                     # killed halfway through the write
-        real_write(self, data[: len(data) // 2], *args, **kwargs)
-        raise KeyboardInterrupt
-
-    monkeypatch.setattr(Path, "write_text", cut_off)
-    with pytest.raises(KeyboardInterrupt):
-        if kind == "title":
-            session.set_title(c.dir, "After")
-        else:
-            c.save_messages([{"text": "first"}, {"text": "second"}])
-    monkeypatch.setattr(Path, "write_text", real_write)
-    assert session.info(c.dir).get("title") == "Before"
-    assert c.messages() == [{"text": "first"}]
-
-
 def test_models_catalog_sync_updates_context_window_and_pricing_and_stats(capsys):
     catalog = {
         "acme": {
@@ -441,23 +416,3 @@ def test_mcp_sanitizes_mime_extension_and_persistent_daemon_keeps_state(tmp_path
                 mcp._sock_call(sock, {"op": "stop"}, timeout=2.0)
             except Exception:
                 pass
-
-
-def test_snapshots_batch_restore(tmp_path):
-    work, sess = tmp_path / "work", tmp_path / "sess"
-    work.mkdir()
-    sess.mkdir()
-    for i in range(5):
-        (work / f"f{i}.txt").write_text(f"v1-{i}\n")
-    snaps = Snapshots(sess, work)
-    c1 = snaps.checkpoint("initial")
-    assert c1
-    (work / "f0.txt").write_text("modified\n")
-    (work / "f1.txt").unlink()
-    (work / "f1.txt").mkdir()
-    (work / "f1.txt" / "nested.txt").write_text("dir replaced file\n")
-    (work / "added.txt").write_text("new\n")
-    snaps.restore(c1)
-    assert (work / "f0.txt").read_text() == "v1-0\n"
-    assert (work / "f1.txt").is_file() and (work / "f1.txt").read_text() == "v1-1\n"
-    assert not (work / "added.txt").exists()

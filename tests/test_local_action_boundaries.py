@@ -1,4 +1,4 @@
-"""Opening, refreshing, cleaning up and undoing touch only what Freehand owns and run only what the person
+"""Opening, refreshing and cleaning up touch only what Freehand owns and run only what the person
 chose: a repository's own config, a project's files and links in a folder cannot widen any of them."""
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ import pytest
 
 from freehand import safepath, workbench
 from freehand.runtime import pylaunch
-from freehand.snapshots import SnapshotError, Snapshots
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -167,40 +166,7 @@ def test_gc_does_not_follow_a_link_out_of_the_home(tmp_path, isolated_home, caps
     assert "skipped" in capsys.readouterr().out
 
 
-# ---- 214872: undo and rewind stay in the working folder --------------------------------------------------------- #
-
-def turn(tmp_path: Path) -> tuple[Snapshots, Path, Path, str]:
-    work, outside = tmp_path / "work", tmp_path / "outside"
-    (work / "sub").mkdir(parents=True)
-    outside.mkdir()
-    (outside / "victim.txt").write_text("outside data\n")
-    (work / "sub" / "victim.txt").write_text("inside v1\n")
-    (tmp_path / "session").mkdir()
-    snaps = Snapshots(tmp_path / "session", work)
-    commit = snaps.checkpoint("turn")
-    (work / "sub" / "victim.txt").write_text("inside v2\n")
-    (work / "sub" / "added.txt").write_text("added by the turn\n")
-    end = snaps.checkpoint("end")
-    snaps.finish(commit, end)
-    snaps._save([e for e in snaps.entries() if e["commit"] == commit])
-    return snaps, work, outside, commit
-
-
-@pytest.mark.parametrize("how", ["undo", "rewind"])
-def test_undo_refuses_when_a_folder_became_a_link_out_of_the_work_tree(tmp_path, how):
-    snaps, work, outside, commit = turn(tmp_path)
-    (outside / "added.txt").write_text("outside file of the same name\n")
-    (work / "sub" / "victim.txt").rename(work / "victim-moved.txt")
-    (work / "sub" / "added.txt").unlink()
-    (work / "sub").rmdir()
-    (work / "sub").symlink_to(outside, target_is_directory=True)
-    entries = snaps.entries()
-    with pytest.raises(SnapshotError, match="reached through a link"):
-        snaps.undo(force=True) if how == "undo" else snaps.restore_to(commit, force=True)
-    assert (outside / "victim.txt").read_text() == "outside data\n"
-    assert (outside / "added.txt").read_text() == "outside file of the same name\n"
-    assert snaps.entries() == entries                    # nothing was undone, so the checkpoint stays
-
+# ---- restored files never follow a link out of the folder ------------------------------------------------------- #
 
 def test_restore_writes_a_file_in_place_of_a_link_never_through_it(tmp_path):
     from freehand import safepath as sp
@@ -211,11 +177,3 @@ def test_restore_writes_a_file_in_place_of_a_link_never_through_it(tmp_path):
     sp.write_bytes(root, root / "f.txt", b"restored\n")
     assert outside.read_text() == "outside\n"
     assert not (root / "f.txt").is_symlink() and (root / "f.txt").read_bytes() == b"restored\n"
-
-
-def test_undo_and_rewind_still_restore_ordinary_files(tmp_path):
-    snaps, work, outside, commit = turn(tmp_path)
-    last, _ = snaps.undo()
-    assert last["commit"] == commit
-    assert (work / "sub" / "victim.txt").read_text() == "inside v1\n" and not (work / "sub" / "added.txt").exists()
-    assert (outside / "victim.txt").read_text() == "outside data\n"

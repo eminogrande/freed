@@ -123,20 +123,10 @@ def test_a_command_line_is_split_into_arguments(monkeypatch):
 
 
 def test_files_read_as_bytes_keep_unix_line_endings(tmp_path):
-    """The runtime sends prompt.md as its bytes and Git reads `alternates` as bytes: a line ending other than LF
-    would reach the model, or end the path of the repository whose objects a snapshot store borrows."""
+    """The runtime sends prompt.md as its bytes: a line ending other than LF would reach the model."""
     from freehand import session
-    from freehand.snapshots import Snapshots
     d = session.create(tmp_path, interactive=True)
     assert b"\r" not in (d / "prompt.md").read_bytes()
-    work = tmp_path / "repo"
-    work.mkdir()
-    subprocess.run(["git", "init", "-q", str(work)], check=True)
-    (work / "a.txt").write_text("a\n")
-    (tmp_path / "s1").mkdir()
-    store = Snapshots(tmp_path / "s1", work)
-    assert store.checkpoint("first")
-    assert b"\r" not in (store.git_dir / "objects" / "info" / "alternates").read_bytes()
 
 
 def test_a_state_file_is_read_while_another_thread_keeps_replacing_it(tmp_path):
