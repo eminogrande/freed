@@ -28,6 +28,7 @@ def test_shared_checks_cover_supported_platforms_runtime_and_install():
     tests = job(source, "core")
     assert "os: [ubuntu-latest, macos-latest]" in tests
     assert 'python: ["3.10", "3.14"]' in tests
+    assert "exclude:\n          - os: macos-latest\n            python: \"3.10\"" in tests   # one macOS runner per run
     quality = job(source, "quality")
     for command in ("pyflakes src tests .github/scripts", "uv build", "actionlint"):
         assert command in quality
@@ -67,3 +68,9 @@ def test_one_required_result_checks_skips_and_failures_without_skipping_the_work
     core = job(source, "core")
     assert "--durations=20" in core and "--junitxml=" in core
     assert "if: always()" in core and "actions/upload-artifact@" in core
+
+
+def test_the_upstream_policy_is_cherry_pick_only():
+    rules = (ROOT / "AGENTS.md").read_text()
+    assert "Upstream is `microsoft/FreeHand`" in rules
+    assert "never merge `upstream/main`" in rules and "keep the deletion" in rules

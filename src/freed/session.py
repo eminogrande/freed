@@ -31,7 +31,7 @@ INTERACTIVE_NOTE = ("\nThis is an interactive session with a person. A reply wit
 USER_SETTINGS = ("model", "reasoning_effort", "api_base", "auth", "api_key_env", "bash_timeout_s", "request_extra",
                  "shell_environment_policy", "retry_budget_s", "request_max_retries", "stream_max_retries",
                  "unbounded_connection_retries", "stream_idle_timeout_ms", "compaction", "progress_updates",
-                 "next_question", "send_reasoning", "image_max_bytes",
+                 "next_question", "send_reasoning", "image_max_bytes", "tools",
                  "context_window", "max_output_tokens", "model_options")
 RETRY_BUDGET_S = None
 PROVIDER_SETTINGS = ("model", "api_base", "auth", "api_key_env", "request_extra", "context_window",
@@ -402,6 +402,32 @@ def new_config(cwd: Path, *, interactive: bool, overrides: dict[str, Any] | None
     return config
 
 
+def soul() -> tuple[dict[str, str], str] | None:
+    """The instance's soul file, $FREED_HOME/soul.md: front matter (the tools and skills it enables) and its text,
+    which is the role's prompt. None when the person has no soul file."""
+    path = auth.home() / "soul.md"
+    if not path.is_file():
+        return None
+    text = path.read_text(encoding="utf-8", errors="replace")
+    meta = front_matter(text)
+    body = text
+    if text.splitlines()[:1] == ["---"]:
+        lines = text.splitlines(keepends=True)
+        for i, line in enumerate(lines[1:], 1):
+            if line.strip() == "---":
+                body = "".join(lines[i + 1:])
+                break
+    return meta, body
+
+
+def soul_list(key: str) -> list[str] | None:
+    """A comma-separated soul front-matter list, or None when the soul does not name one."""
+    role = soul()
+    value = (role[0].get(key) if role else None) or ""
+    items = [item.strip() for item in value.split(",") if item.strip()]
+    return items or None
+
+
 def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | None = None,
            project: bool = True, worktree: dict[str, Any] | None = None) -> Path:
     sid = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
@@ -412,9 +438,13 @@ def create(cwd: Path | None, *, interactive: bool, overrides: dict[str, Any] | N
         # Outside the session: trashing its conversation must not remove files a branch still works on.
         cwd = (auth.home() / "workspaces" / sid).resolve()
         cwd.mkdir(parents=True)
-    prompt = PROMPT.read_text(encoding="utf-8")
+    role = soul()
+    text = role[1].strip() if role else ""
+    prompt = (text + "\n") if text else PROMPT.read_text(encoding="utf-8")
     (d / "prompt.md").write_text(prompt + (INTERACTIVE_NOTE if interactive else ""), encoding="utf-8", newline="\n")
     config = new_config(cwd, interactive=interactive, overrides=overrides)
+    if role and role[0].get("tools"):
+        config["tools"] = soul_list("tools") or []
     # Decided once, when the session starts: a folder the person has not said they trust keeps its AGENTS.md and
     # project skills out of the context, wherever the session was started from.
     # a worktree of a project (its own branch and folder) is trusted as the project's main folder is
@@ -931,6 +961,9 @@ def context_block(cwd: Path, max_chars: int = 40000, project: bool = True,
             text = text[:max_chars] + f"\n…[truncated; full file: {f}]"
         parts.append(f'<{tag} path="{f}">\n{text.strip()}\n</{tag}>')
     listed = [s for s in skills(cwd, project) if s["model_invocation"]]
+    named = soul_list("skills")                 # a soul file may limit the skills its role is told about
+    if named is not None:
+        listed = [s for s in listed if s["name"] in named]
     if listed:
         rows = "\n".join(f"- {s['name']}: {s['description']} ({s['path']})" for s in listed)
         parts.append("<skills>\nInstructions the person keeps for particular kinds of task, one file each. Read a "

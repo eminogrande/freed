@@ -39,6 +39,7 @@ replaced by defaults and never written over.
 | `retry_budget_s` | seconds or `null` | `null` | optional cap on accumulated retry waits, excluding request time |
 | `gateway` | an object | none | route requests through one service: `{"api_base": "...", "api_key_env": "NAME"}`; an optional `"accounts"` object pins account names by model prefix |
 | `mcp_servers` | `{"<name>": {...}}` | none | MCP servers, written by `freed mcp add`: see [MCP servers](usage.md#mcp-servers) |
+| `tools` | list of tool names | `["bash", "mcp:*"]` | which tools the model is offered: `bash`, `mcp:*`, `mcp:<server>`, `mcp:<server>/<tool>` (see [Tools and the soul file](usage.md#tools-and-the-soul-file)) |
 
 `model`, `api_base`, `api_key_env`, `auth` and `request_extra` belong to the provider in the same file.
 A `gateway` object takes precedence over `api_base` and routes every request through Chat Completions at its

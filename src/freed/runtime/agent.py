@@ -218,6 +218,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
     "stream_max_retries": 5,
     "unbounded_connection_retries": True,
     "stream_idle_timeout_ms": 300000,
+    "tools": ["bash", "mcp:*"],
     "_doc": {
         "model": "logical model name sent to the API (the proxy at api_base maps it to deployments)",
         "api_base": "OpenAI-compatible router base URL including /v1",
@@ -252,6 +253,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "stream_max_retries": "stream reconnection retries per transport (0-100, default 5)",
         "unbounded_connection_retries": "keep waiting for failed remote connections until cancelled",
         "stream_idle_timeout_ms": "milliseconds without response data before reconnecting (default 300000)",
+        "tools": "tools offered to the model: bash, mcp:* (every configured MCP server), mcp:<server> (its tools), "
+                 "mcp:<server>/<tool> (one tool)",
         "accounts": "gateway prefix -> one account behind it, e.g. {\"gw-\": \"team-a\"}: gw-gpt-6-astra is "
                     "requested as gw/gpt-6-astra@team-a (LiteLLM deployment names); null = the gateway picks",
     },
@@ -698,10 +701,15 @@ class Agent:
             self.user = "the current user"
         self.provider: Any = _providers.get(None)
         self._interactive = True
+        self.bash_enabled = True                    # the harness turns it off when the tools list leaves bash out
+        self.mcp_tools: list[dict[str, Any]] = []   # tool specs of the MCP servers, filled by the harness
+        self.mcp_call: Callable[[str, dict[str, Any], int], str] | None = None
+        self.tools_hook: Callable[[], None] | None = None   # applies the session's tools list when config loads
 
     @property
     def tools(self) -> list[dict[str, Any]]:
-        return tool_specs(self.user, interactive=self._interactive)
+        bash = tool_specs(self.user, interactive=self._interactive) if self.bash_enabled else []
+        return bash + self.mcp_tools
 
     # ---- files -------------------------------------------------------------------------------------------------- #
     def log(self, msg: str) -> None:
@@ -835,6 +843,8 @@ class Agent:
             # Not the router key for a config that names none: key_env() decides, by the address.
             cfg["api_key_env"] = None
         self.cfg = cfg
+        if self.tools_hook:
+            self.tools_hook()
 
     def load_prompt(self) -> None:
         p = self.h / "prompt.md"
@@ -1768,8 +1778,10 @@ class Agent:
                              output=str(self.out_path(k)) if name == "bash" and result is None else None)
                 if result is None:
                     try:
-                        if name == "bash":
+                        if name == "bash" and self.bash_enabled:
                             result = self.tool_bash(args, k)
+                        elif self.mcp_call is not None and name in {t["name"] for t in self.mcp_tools}:
+                            result = self.mcp_call(name, args, k)
                         else:
                             result = f"unknown tool {name}"
                     except Cancelled:
